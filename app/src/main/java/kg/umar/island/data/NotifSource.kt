@@ -101,7 +101,8 @@ object NotifSource {
 
     private fun actions(n: Notification): List<Act> {
         val out = ArrayList<Act>()
-        fun pi(k: String) = try { n.extras.getParcelable(k, PendingIntent::class.java) } catch (t: Throwable) { null }
+        @Suppress("DEPRECATION")
+        fun pi(k: String): PendingIntent? = try { n.extras.getParcelable<PendingIntent>(k) } catch (t: Throwable) { null }
         pi("android.answerIntent")?.let { out += Act("Ответить", it, 2) }
         (pi("android.hangUpIntent") ?: pi("android.declineIntent"))?.let { out += Act(if (out.isEmpty()) "Завершить" else "Отклонить", it, 1) }
         for (a in n.actions ?: emptyArray()) {

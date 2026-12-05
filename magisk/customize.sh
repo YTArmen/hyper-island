@@ -2,7 +2,7 @@
 SKIPUNZIP=0
 PKG=kg.umar.island
 
-if [ "$API" -lt 34 ]; then abort "! Нужен Android 14 или новее"; fi
+if [ "$API" -lt 30 ]; then abort "! Нужен Android 11 или новее"; fi
 
 ui_print "- Ставлю приложение HyperIsland"
 cp "$MODPATH/HyperIsland.apk" /data/local/tmp/HyperIsland.apk

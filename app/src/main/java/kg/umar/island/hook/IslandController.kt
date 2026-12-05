@@ -95,7 +95,7 @@ object IslandController {
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }
-        app.registerReceiver(rx, f, Context.RECEIVER_EXPORTED)
+        if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(rx, f, Context.RECEIVER_EXPORTED) else app.registerReceiver(rx, f)
         tick.run(); fgPoll.run(); watchTasks(app)
         XposedBridge.log("HyperIsland started")
     }
@@ -126,7 +126,8 @@ object IslandController {
     @SuppressLint("MissingPermission")
     private fun bluetooth(i: Intent, on: Boolean) {
         try {
-            val dev = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+            @Suppress("DEPRECATION")
+            val dev = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
             if (dev.bluetoothClass?.majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO) return
             val name = (dev.alias ?: dev.name ?: "Наушники").toString()
             postNotice(Content.Notice(Content.Notice.Kind.BT, "", name, if (on) "Подключено" else "Отключено", SystemClock.uptimeMillis() + 3000), null)

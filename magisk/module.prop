@@ -3,4 +3,4 @@ name=HyperIsland — свой динамический остров
 version=0.3
 versionCode=3
 author=Тёма & Claude
-description=Остров у камеры: музыка, зарядка, таймеры, загрузки, уведомления. Нужен LSPosed/Vector и Android 14+ с обычным (AOSP) SystemUI.
+description=Остров у камеры: музыка, зарядка, таймеры, загрузки, уведомления. Нужен LSPosed/Vector и Android 11+ с обычным (AOSP) SystemUI.

@@ -182,7 +182,7 @@ class MediaSource(private val ctx: Context, private val onChange: () -> Unit) {
 fun sendPI(ctx: Context, pi: PendingIntent) {
     try {
         val o = ActivityOptions.makeBasic()
-        o.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+        if (android.os.Build.VERSION.SDK_INT >= 34) o.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
         pi.send(ctx, 0, null, null, null, null, o.toBundle())
     } catch (t: Throwable) { }
 }
