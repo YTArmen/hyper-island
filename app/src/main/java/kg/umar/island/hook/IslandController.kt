@@ -145,6 +145,12 @@ object IslandController {
         main.postDelayed({ refresh() }, (n.untilMs - SystemClock.uptimeMillis()).coerceAtLeast(0) + 30)
     }
 
+    fun holdNotice() {
+        val until = SystemClock.uptimeMillis() + 4000
+        notice = notice?.copy(untilMs = until)
+        demo?.let { d -> if (d.any { it is Content.Notice }) { demo = d.map { if (it is Content.Notice) it.copy(untilMs = until) else it }; demoUntil = maxOf(demoUntil, until + 500) } }
+        main.postDelayed({ refresh() }, 4030)
+    }
     fun dismissNotice() { notice = null; noticeOpen = null; demo = demo?.filter { it !is Content.Notice }; refresh() }
     fun openNotice() { noticeOpen?.let { sendPI(ctx, it) } ?: notice?.pkg?.takeIf { it.isNotEmpty() }?.let { openPkg(ctx, it) }; dismissNotice() }
 

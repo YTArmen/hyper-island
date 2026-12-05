@@ -45,7 +45,9 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     private val tr = Spring(initial = 1f)   // смена трека
     private val vis = Spring()              // видимость капли
     private val prs = Spring(); private val lk = Spring(initial = 1f); private val seekS = Spring(); private val pct = Spring()
-    private val springs = listOf(w, h, ex, nx, sh, bub, sw, tr, vis, prs, lk, seekS, pct)
+    private val pl = Spring()               // остров тянется вниз за пальцем
+    private var armed = false
+    private val springs = listOf(w, h, ex, nx, sh, bub, sw, tr, vis, prs, lk, seekS, pct, pl)
     private var moving = false
 
     private var running = false
@@ -114,6 +116,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         lk.stiffness = 520f; lk.damping = 0.42f
         seekS.stiffness = 500f; seekS.damping = 1f
         pct.stiffness = 60f; pct.damping = 1f
+        pl.stiffness = 420f * k; pl.damping = if (s.jelly) 0.6f else 1f
         retarget(); kick()
     }
 
@@ -157,6 +160,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
             trDir = if (now - skipAt < 2500) skipDir else 1
             prevArt = shownArt; tr.snap(0f); tr.target = 1f
         }
+        if (nc !is Content.Music && ns is Content.Music) shownArt = if (ns.pkg == DEMO) null else ctl.media.art   // обложка в пузырьке
         if (nc is Content.Music) {
             val art = if (nc.pkg == DEMO) null else ctl.media.art
             if (art !== shownArt) {
@@ -306,7 +310,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         if (suppressKey != null && slotKey(cur) == suppressKey) return
         if (mode == Mode.HIDDEN && vis.value <= 0.004f && exitC == null && confetti.isEmpty() && catStart == 0L) return
         val cx = width / 2f + nx.value + sh.value
-        val pw = max(w.value, dp(8f)); val ph = max(h.value, dp(8f))
+        val pw = max(w.value, dp(8f)); val ph = max(h.value, dp(8f)) + max(pl.value, 0f)
         rect.set(cx - pw / 2, topOff, cx + pw / 2, topOff + ph)
         val r = min(ph / 2, dp(34f))
         val v = clamp01(vis.value)
@@ -632,6 +636,13 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
             c.drawText(ell(k.title, bold, wMax), x + (1 - s0) * dp(14f), rect.top + dp(44f), bold)
             text.textSize = dp(13f); text.color = withAlpha(LIGHT, (a * s1).toInt())
             c.drawText(ell(k.text, text, wMax), x + (1 - s1) * dp(14f), rect.top + dp(64f), text)
+            // подсказка «тяни вниз»: стрелка появляется, а когда дотянул — загорается
+            val pv = clamp01(pl.value / dp(22f))
+            if (pv > 0f) {
+                val cxh = rect.centerX(); val cyh = rect.bottom - dp(13f); val q = dp(7f)
+                stroke.strokeWidth = dp(2.5f); stroke.color = withAlpha(if (armed) accentOf(k) else 0xFF8E8E93.toInt(), (a * pv).toInt())
+                path.reset(); path.moveTo(cxh - q, cyh - q * 0.45f); path.lineTo(cxh, cyh + q * 0.45f); path.lineTo(cxh + q, cyh - q * 0.45f); c.drawPath(path, stroke)
+            }
         } else {
             c.save()
             // колокольчик качается и затухает
@@ -819,7 +830,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     private fun openFull() {
         val k = cur
         if (k is Content.Idle) return
-        if (!s.fly || k is Content.Notice) { ctl.openFor(k); collapse(); return }
+        if (!s.fly || (k is Content.Notice && k.pkg.isEmpty())) { ctl.openFor(k); collapse(); return }
         ghFrom.set(rect); ghFromBig = ex.value > 0.5f
         ghMode = 2; ghC = k; ghStart = SystemClock.uptimeMillis(); ghDur = (440f / s.speed).toLong().coerceAtLeast(150)
         ctl.openFor(k)
@@ -866,7 +877,9 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
             rad = lerp(min(ghFrom.height() / 2, dp(34f)), dp(26f), q); a = 1f - smooth((p - 0.5f) / 0.5f)
             val fx = if (ghFromBig) ghFrom.left + pad + dp(30f) else ghFrom.left + pillH / 2
             val fy = if (ghFromBig) ghFrom.top + pad + dp(30f) else ghFrom.top + pillH / 2
-            lx = lerp(fx, sw0 / 2, q); ly = lerp(fy, sh0 * 0.4f, q); lr = lerp(if (ghFromBig) dp(30f) else logoR(k), sw0 * 0.24f, q)
+            val nb = k is Content.Notice && k.big
+            lx = lerp(if (nb) ghFrom.left + pad + dp(20f) else fx, sw0 / 2, q); ly = lerp(if (nb) ghFrom.top + dp(46f) else fy, sh0 * 0.4f, q)
+            lr = lerp(if (nb) dp(20f) else if (ghFromBig) dp(30f) else logoR(k), sw0 * 0.24f, q)
         }
         val al = (a * 255).toInt()
         if (s.glow) { glow.setShadowLayer(dp(18f), 0f, dp(2f), withAlpha(accentOf(k), (a * 190).toInt())); glow.alpha = al; c.drawRoundRect(l, tp, rt, bt, rad, rad, glow) }
@@ -946,7 +959,8 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
                 MotionEvent.ACTION_OUTSIDE -> if (mode == Mode.EXPANDED) collapse()
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.x; downY = e.y; longDone = false; touching = true; moved = false
-                    val k = hit(e.x, e.y); press(k)
+                    val k = hit(e.x, e.y); press(k); armed = false
+                    if (cur is Content.Notice) ctl.holdNotice()   // пока держишь — уведомление не убегает
                     if (k == "seek") { seeking = true; seekAt(e.x); seekS.target = 1f; kick() } else postDelayed(longPress, 450)
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -954,12 +968,19 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
                     else if (abs(e.x - downX) > dp(12f) || abs(e.y - downY) > dp(12f)) {
                         removeCallbacks(longPress); moved = true; pressed = null
                         // остров тянется за пальцем с сопротивлением
-                        nx.target = ((e.x - downX) * 0.25f).coerceIn(-dp(24f), dp(24f)); kick()
+                        nx.target = ((e.x - downX) * 0.25f).coerceIn(-dp(24f), dp(24f))
+                        // тянешь вниз — остров растягивается следом (с сопротивлением)
+                        val dy = e.y - downY
+                        val pull = if (dy > 0 && abs(dy) > abs(e.x - downX)) min(dy * 0.45f, dp(56f)) else 0f
+                        pl.value = pull; pl.target = pull; pl.velocity = 0f
+                        val nowArmed = dy > dp(40f)
+                        if (nowArmed != armed) { armed = nowArmed; if (cur is Content.Notice) performHapticFeedback(4) }
+                        kick()
                     }
                 }
-                MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); nx.target = 0f; touching = false; seeking = false; seekS.target = 0f; release() }
+                MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); nx.target = 0f; pl.target = 0f; touching = false; seeking = false; seekS.target = 0f; release() }
                 MotionEvent.ACTION_UP -> {
-                    removeCallbacks(longPress); nx.target = 0f; touching = false; release()
+                    removeCallbacks(longPress); nx.target = 0f; pl.target = 0f; touching = false; release()
                     expandedAt = SystemClock.uptimeMillis()
                     if (seeking) {
                         seeking = false; seekS.target = 0f
@@ -971,7 +992,8 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
                         if (abs(dx) > dp(40f) && abs(dx) > abs(dy) && s.swipe && cur is Content.Music) {
                             skip(if (dx < 0) 1 else -1)
                             nx.velocity = if (dx < 0) -dp(900f) else dp(900f); performHapticFeedback(1)
-                        } else if (dy > dp(30f) && mode == Mode.COMPACT && expandable(cur)) expand()
+                        } else if (dy > dp(40f) && cur is Content.Notice) openFull()   // потянул уведомление вниз — открыл его
+                        else if (dy > dp(30f) && mode == Mode.COMPACT && expandable(cur)) expand()
                         else if (dy > dp(30f) && mode == Mode.EXPANDED) openFull()   // ещё раз вниз — раскрыть в саму программу
                         else if (dy < -dp(30f) && mode == Mode.EXPANDED) collapse()
                         else if (!moved) onTap(e.x, e.y)
