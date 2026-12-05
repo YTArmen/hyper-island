@@ -54,6 +54,35 @@ class SettingsActivity : Activity() {
         seek(Keys.SCALE, "Размер", 0.8f, 1.3f)
         seek(Keys.SPEED, "Скорость анимации", 0.6f, 1.6f)
 
+        // ---- тонкая подгонка: шаг 1 пиксель ----
+        root.addView(TextView(this).apply { text = "Тонкая подгонка (в пикселях)"; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, (22 * d).toInt(), 0, (2 * d).toInt()) })
+        root.addView(TextView(this).apply { text = "Если остров не попадает на камеру или задевает значки. Держи кнопку — меняется быстрее."; textSize = 12f; setTextColor(0xFFAAAAAA.toInt()) })
+        val tuneViews = ArrayList<() -> Unit>()
+        fun tune(key: String, title: String, lo: Float, hi: Float) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, (6 * d).toInt(), 0, 0) }
+            val label = TextView(this).apply { textSize = 15f; setTextColor(Color.WHITE) }
+            fun show() { val v = prefs.getFloat(key, 0f).toInt(); label.text = title + ":  " + (if (v > 0) "+" else "") + v }
+            fun step(by: Int) { prefs.edit().putFloat(key, (prefs.getFloat(key, 0f) + by).coerceIn(lo, hi)).apply(); show(); push() }
+            fun btn(t: String, by: Int) = Button(this).apply {
+                text = t; textSize = 18f; minWidth = (56 * d).toInt(); minimumWidth = (56 * d).toInt()
+                setOnClickListener { step(by) }
+                val rep = object : Runnable { override fun run() { step(by * 2); postDelayed(this, 60) } }
+                setOnLongClickListener { post(rep); true }
+                setOnTouchListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) removeCallbacks(rep); false }
+            }
+            row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(btn("−", -1)); row.addView(btn("+", 1))
+            root.addView(row); show(); tuneViews.add(::show)
+        }
+        tune(Keys.OFF_X, "Влево / вправо", -300f, 300f)
+        tune(Keys.OFF_Y, "Вверх / вниз", -40f, 200f)
+        tune(Keys.ADD_W, "Ширина", -150f, 200f)
+        tune(Keys.ADD_H, "Высота", -30f, 60f)
+        root.addView(Button(this).apply {
+            text = "Сбросить подгонку"; isAllCaps = false
+            setOnClickListener { val e = prefs.edit(); Keys.TUNE.forEach { e.putFloat(it, 0f) }; e.apply(); tuneViews.forEach { it() }; push() }
+        })
+
         root.addView(TextView(this).apply { text = "Показать для проверки:"; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, (18 * d).toInt(), 0, (6 * d).toInt()) })
         val grid = GridLayout(this).apply { columnCount = 3 }
         listOf("music" to "🎵 Музыка", "charge" to "🔋 Зарядка", "full" to "🎉 Салют", "timer" to "⏱ Таймер", "call" to "📞 Звонок", "cat" to "🐱 Котик",
@@ -70,6 +99,7 @@ class SettingsActivity : Activity() {
         val i = Intent(Keys.ACTION_RELOAD).setPackage("com.android.systemui")
         for (k in Keys.BOOLS) i.putExtra(k, prefs.getBoolean(k, true))
         i.putExtra(Keys.SCALE, prefs.getFloat(Keys.SCALE, 1f)); i.putExtra(Keys.SPEED, prefs.getFloat(Keys.SPEED, 1f))
+        for (k in Keys.TUNE) i.putExtra(k, prefs.getFloat(k, 0f))
         sendBroadcast(i)
     }
 }

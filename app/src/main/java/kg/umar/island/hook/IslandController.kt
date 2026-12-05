@@ -297,6 +297,7 @@ object IslandController {
             b(Keys.ENABLED), b(Keys.GLOW), b(Keys.JELLY), b(Keys.SWIPE), b(Keys.LONGPRESS), b(Keys.NIGHT), b(Keys.CAT), b(Keys.CONFETTI),
             p.getFloat(Keys.SCALE, 1f), p.getFloat(Keys.SPEED, 1f),
             b(Keys.HIDE_FG), b(Keys.NOTICES), b(Keys.BUBBLE), b(Keys.FLY),
+            p.getFloat(Keys.OFF_X, 0f), p.getFloat(Keys.OFF_Y, 0f), p.getFloat(Keys.ADD_W, 0f), p.getFloat(Keys.ADD_H, 0f),
         )
     } catch (t: Throwable) { Settings() }
 
@@ -306,6 +307,8 @@ object IslandController {
             b(Keys.ENABLED), b(Keys.GLOW), b(Keys.JELLY), b(Keys.SWIPE), b(Keys.LONGPRESS), b(Keys.NIGHT), b(Keys.CAT), b(Keys.CONFETTI),
             i.getFloatExtra(Keys.SCALE, 1f).coerceIn(0.7f, 1.4f), i.getFloatExtra(Keys.SPEED, 1f).coerceIn(0.4f, 2f),
             b(Keys.HIDE_FG), b(Keys.NOTICES), b(Keys.BUBBLE), b(Keys.FLY),
+            i.getFloatExtra(Keys.OFF_X, 0f).coerceIn(-300f, 300f), i.getFloatExtra(Keys.OFF_Y, 0f).coerceIn(-40f, 200f),
+            i.getFloatExtra(Keys.ADD_W, 0f).coerceIn(-150f, 200f), i.getFloatExtra(Keys.ADD_H, 0f).coerceIn(-30f, 60f),
         )
     }
 

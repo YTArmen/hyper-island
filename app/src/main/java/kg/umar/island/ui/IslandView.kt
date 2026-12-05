@@ -99,8 +99,9 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
 
     private fun dp(v: Float) = v * d
     private val s get() = ctl.settings
-    private val pillH get() = dp(27f)
-    private val topOff get() = dp(3f)
+    private val pillH get() = max(dp(27f) + s.addH, dp(14f))
+    private val topOff get() = dp(3f) + s.offY
+    private val midX get() = width / 2f + s.offX
     private val pad get() = dp(18f)
     private val rr get() = pillH / 2 - dp(5f)
 
@@ -187,7 +188,8 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     private fun pairable(c: Content) = c is Content.Music || c is Content.Timer || c is Content.Progress || c is Content.Live
     private fun cardW() = min(resources.displayMetrics.widthPixels - dp(24f), dp(380f))
 
-    private fun compactW(c: Content): Float = when (c) {
+    private fun compactW(c: Content): Float = max(compactW0(c) + (if (c is Content.Notice && c.big) 0f else s.addW), pillH * 2)
+    private fun compactW0(c: Content): Float = when (c) {
         is Content.Charging -> dp(130f)
         is Content.Timer -> if (timerShownMs(c, System.currentTimeMillis()) >= 3_600_000) dp(172f) else dp(150f)
         is Content.Live -> dp(184f)
@@ -231,7 +233,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         touch.setEmpty()
         val on = (mode == Mode.COMPACT || mode == Mode.EXPANDED || (mode == Mode.NIGHT && s.cat)) && !confettiActive() && suppressKey == null && ghMode != 2
         if (on && width > 0) {
-            val cx = width / 2f + sh.target
+            val cx = midX + sh.target
             val l = cx - w.target / 2
             tmpI.set((l - dp(6f)).toInt(), 0, (cx + w.target / 2 + dp(6f)).toInt(), (topOff + h.target + dp(6f)).toInt())
             touch.set(tmpI)
@@ -309,7 +311,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         if (ghMode != 0) { drawGhost(c, now, t); drawConfetti(c); return }
         if (suppressKey != null && slotKey(cur) == suppressKey) return
         if (mode == Mode.HIDDEN && vis.value <= 0.004f && exitC == null && confetti.isEmpty() && catStart == 0L) return
-        val cx = width / 2f + nx.value + sh.value
+        val cx = midX + nx.value + sh.value
         val pw = max(w.value, dp(8f)); val ph = max(h.value, dp(8f)) + max(pl.value, 0f)
         rect.set(cx - pw / 2, topOff, cx + pw / 2, topOff + ph)
         val r = min(ph / 2, dp(34f))
@@ -863,7 +865,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         val lx: Float; val ly: Float; val lr: Float
         if (ghMode == 1) {
             // от «окна программы» посреди экрана — вверх, в пилюлю; высота схлопывается чуть раньше ширины
-            val tw = w.target; val th = h.target; val tcx = sw0 / 2 + sh.target
+            val tw = w.target; val th = h.target; val tcx = midX + sh.target
             val sW = sw0 * 0.56f; val sH = sW * 1.7f; val sT = sh0 * 0.2f
             val q = easeOut(p); val qh = easeOut(p * 1.25f)
             val ww = lerp(sW, tw, q); val cxx = lerp(sw0 / 2, tcx, q)
@@ -933,7 +935,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     private fun drawConfetti(c: Canvas) {
         if (confetti.isEmpty()) return
         val fadeA = (1f - (SystemClock.uptimeMillis() - confettiStart) / 4000f).coerceIn(0f, 1f)
-        val ox = width / 2f; val oy = topOff + h.value
+        val ox = midX; val oy = topOff + h.value
         for (p in confetti) {
             fill.color = withAlpha(p[4].toInt(), (fadeA * 255).toInt())
             c.save(); c.translate(ox + p[0], oy + p[1]); c.rotate(p[5]); c.drawRect(-dp(3f), -dp(1.5f), dp(3f), dp(1.5f), fill); c.restore()
