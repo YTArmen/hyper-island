@@ -72,7 +72,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     fun resume() { paused = false; kick() }
 
     private fun night() = s.night && isNight(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
-    private val pillH get() = dp(31f)
+    private val pillH get() = dp(27f)
     private val topOff get() = dp(3f)
     private val pad get() = dp(18f)
 
@@ -84,7 +84,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         val (tw, th) = when (mode) {
             Mode.HIDDEN -> pillH to pillH
             Mode.NIGHT -> pillH * 1.9f to pillH
-            Mode.COMPACT -> (if (content is Content.Charging) dp(170f) else dp(200f)) to pillH
+            Mode.COMPACT -> (if (content is Content.Charging) dp(130f) else dp(150f)) to pillH
             Mode.EXPANDED -> min(screenW - dp(24f), dp(380f)) to when (content) { is Content.Music -> dp(178f); else -> dp(96f) }
         }
         w.target = tw; h.target = th
@@ -132,7 +132,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     private fun needsFrames() = w.moving() || h.moving() || nx.moving() || fade.moving() || mode != Mode.HIDDEN || confettiActive() || catStart > 0
 
     private fun kick() {
-        if (running || paused) return
+        if (running || paused || (frame as Any?) == null) return
         running = true; lastFrame = SystemClock.uptimeMillis()
         Choreographer.getInstance().postFrameCallback(frame)
     }
@@ -200,15 +200,15 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
             }
             is Content.Charging -> {
                 drawBattery(c, lx + dp(4f), cy, k.level, a)
-                bold.textSize = dp(14f); bold.color = withAlpha(0xFF34C759.toInt(), a); bold.textAlign = Paint.Align.RIGHT
+                bold.textSize = dp(13f); bold.color = withAlpha(0xFF34C759.toInt(), a); bold.textAlign = Paint.Align.RIGHT
                 c.drawText(if (k.full) "100% 🎉" else "${k.level}%", rect.right - dp(14f), cy + dp(5f), bold); bold.textAlign = Paint.Align.LEFT
             }
             is Content.Timer -> {
                 val col = accentColor()
                 if (k.isCall) { val ring = (t % 1.2f) / 1.2f; fill.color = withAlpha(col, ((1 - ring) * a * 0.6f).toInt()); c.drawCircle(lx, cy, dp(7f) + ring * dp(6f), fill); fill.color = withAlpha(col, a); c.drawCircle(lx, cy, dp(7f), fill) }
-                else drawClock(c, lx, cy, dp(8f), col, a)
-                bold.textSize = dp(15f); bold.color = withAlpha(col, a); bold.textAlign = Paint.Align.RIGHT
-                c.drawText(fmt(timerShownMs(k, System.currentTimeMillis())), rect.right - dp(14f), cy + dp(5.5f), bold); bold.textAlign = Paint.Align.LEFT
+                else drawClock(c, lx, cy, dp(7f), col, a)
+                bold.textSize = dp(13f); bold.color = withAlpha(col, a); bold.textAlign = Paint.Align.RIGHT
+                c.drawText(fmt(timerShownMs(k, System.currentTimeMillis())), rect.right - dp(12f), cy + dp(4.5f), bold); bold.textAlign = Paint.Align.LEFT
             }
             else -> {}
         }
@@ -271,7 +271,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
 
     private fun drawWave(c: Canvas, right: Float, cy: Float, t: Float, playing: Boolean, col: Int, a: Int) {
         stroke.strokeWidth = dp(3f); stroke.color = withAlpha(col, a)
-        val maxH = dp(16f)
+        val maxH = dp(13f)
         for (i in 0 until 4) {
             val x = right - dp(4f) - i * dp(5.5f)
             val hh = if (playing) maxH * (0.3f + 0.7f * abs(sin(t * (3.1f + i * 1.3f) + i * 1.7f))) else dp(3f)
@@ -338,16 +338,16 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         confettiStart = SystemClock.uptimeMillis(); confetti.clear()
         val cols = intArrayOf(0xFF34C759.toInt(), 0xFFFFD60A.toInt(), 0xFFFF375F.toInt(), 0xFF0A84FF.toInt(), 0xFFBF5AF2.toInt())
         repeat(70) {
-            val ang = Random.nextFloat() * PI.toFloat() * 0.9f + PI.toFloat() * 0.05f
-            val sp = dp(140f) + Random.nextFloat() * dp(260f)
-            confetti.add(floatArrayOf(0f, 0f, cos(ang) * sp, sin(ang) * sp * 0.8f, cols[it % cols.size].toFloat(), Random.nextFloat() * 360f))
+            val ang = Random.nextFloat() * PI.toFloat() * 2f
+            val sp = dp(50f) + Random.nextFloat() * dp(150f)
+            confetti.add(floatArrayOf(0f, -h.value / 2, cos(ang) * sp * 1.4f, sin(ang) * sp - dp(60f), cols[it % cols.size].toFloat(), Random.nextFloat() * 360f))
         }
         updateWindow(); kick()
     }
     private fun stepConfetti(dt: Float) {
         if (confetti.isEmpty()) return
         if (!confettiActive()) { confetti.clear(); confettiStart = 0; updateWindow(); return }
-        for (p in confetti) { p[0] += p[2] * dt; p[1] += p[3] * dt; p[3] += dp(420f) * dt; p[2] *= 0.985f; p[5] += 360f * dt }
+        for (p in confetti) { p[0] += p[2] * dt; p[1] += p[3] * dt; p[3] += dp(110f) * dt; p[2] *= 0.99f; p[5] += 360f * dt }
     }
     private fun drawConfetti(c: Canvas) {
         if (confetti.isEmpty()) return

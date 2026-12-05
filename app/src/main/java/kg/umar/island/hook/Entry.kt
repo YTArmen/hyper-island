@@ -4,25 +4,32 @@ import android.app.Application
 import android.os.Handler
 import android.os.Looper
 import de.robv.android.xposed.IXposedHookLoadPackage
-import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import kg.umar.island.data.NotifSource
 
 class Entry : IXposedHookLoadPackage {
     override fun handleLoadPackage(lp: XC_LoadPackage.LoadPackageParam) {
-        if (lp.packageName != "com.android.systemui") return
-        try { NotifSource.hook(lp.classLoader) } catch (t: Throwable) { XposedBridge.log("HyperIsland notif hook: $t") }
-        XposedHelpers.findAndHookMethod(Application::class.java, "onCreate", object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
-                val app = param.thisObject as? Application ?: return
-                if (started) return
-                started = true
-                Handler(Looper.getMainLooper()).postDelayed({ IslandController.start(app) }, 4000)
+        if (lp.packageName != "com.android.systemui" || started) return
+        started = true
+        XposedBridge.log("HyperIsland: loaded into SystemUI")
+        val main = Handler(Looper.getMainLooper())
+        var tries = 0
+        // Ждём, пока появится Application SystemUI (classLoader в этот момент уже настоящий).
+        val poll = object : Runnable {
+            override fun run() {
+                val app = currentApp()
+                if (app == null) { if (++tries < 120) main.postDelayed(this, 500); return }
+                try { NotifSource.hook(app.classLoader) } catch (t: Throwable) { XposedBridge.log("HyperIsland notif hook: $t") }
+                main.postDelayed({ IslandController.start(app) }, 3000)
             }
-        })
+        }
+        main.postDelayed(poll, 500)
     }
+
+    private fun currentApp(): Application? = try {
+        Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as? Application
+    } catch (t: Throwable) { null }
 
     companion object { @Volatile var started = false }
 }

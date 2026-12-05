@@ -51,7 +51,7 @@ object IslandController {
         val w = app.getSystemService(WindowManager::class.java)
         wm = w
         val p = WindowManager.LayoutParams(
-            1, 1, 2015 /* TYPE_SECURE_SYSTEM_OVERLAY */,
+            1, 1, 2024 /* TYPE_NAVIGATION_BAR_PANEL: касания разрешены, выше статус-бара */,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
@@ -104,8 +104,8 @@ object IslandController {
     private fun demo(what: String) {
         val now = SystemClock.uptimeMillis()
         when (what) {
-            "charge" -> battery.demo()
-            "full" -> battery.demoFull()
+            "charge" -> { demo = null; battery.demo() }
+            "full" -> { demo = null; battery.demoFull() }
             "cat" -> view?.startCat()
             "timer" -> { demo = Content.Timer(System.currentTimeMillis() + 95_000, true, false, "Таймер", "com.google.android.deskclock"); demoUntil = now + 10_000 }
             "call" -> { demo = Content.Timer(System.currentTimeMillis() - 42_000, false, false, "Мама", "com.android.dialer", isCall = true); demoUntil = now + 10_000 }
