@@ -18,7 +18,8 @@ import kg.umar.island.core.toSteady
 import java.util.concurrent.ConcurrentHashMap
 
 /** Кнопка из уведомления. tone: 0 обычная, 1 красная (сбросить), 2 зелёная (ответить). */
-class Act(val label: String, val pi: PendingIntent, val tone: Int)
+/** tone: 0 обычная, 1 красная (сбросить), 2 зелёная (ответить), 3 динамик. run — запасной способ, если кнопки в уведомлении нет. */
+class Act(val label: String, val pi: PendingIntent?, val tone: Int, val run: (() -> Unit)? = null)
 class Entry(val content: Content, val open: PendingIntent?, val acts: List<Act>)
 
 object NotifSource {
@@ -106,16 +107,18 @@ object NotifSource {
         pi("android.answerIntent")?.let { out += Act("Ответить", it, 2) }
         (pi("android.hangUpIntent") ?: pi("android.declineIntent"))?.let { out += Act(if (out.isEmpty()) "Завершить" else "Отклонить", it, 1) }
         for (a in n.actions ?: emptyArray()) {
-            if (out.size >= 2) break
+            if (out.size >= 4) break
             val label = a.title?.toString()?.trim().orEmpty()
             val p = a.actionIntent ?: continue
             if (label.isEmpty() || !a.remoteInputs.isNullOrEmpty()) continue
             val l = label.lowercase()
             val tone = when {
+                listOf("динамик", "громк", "speaker").any { l.contains(it) } -> 3
                 listOf("заверш", "отклон", "сброс", "hang", "decline", "end", "удал", "стоп", "stop", "cancel", "отмен").any { l.contains(it) } -> 1
                 listOf("ответ", "answer", "принять").any { l.contains(it) } -> 2
                 else -> 0
             }
+            if (tone != 0 && out.any { it.tone == tone }) continue
             out += Act(label, p, tone)
         }
         return out

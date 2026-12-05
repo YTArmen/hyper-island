@@ -85,8 +85,8 @@ class SettingsActivity : Activity() {
 
         root.addView(TextView(this).apply { text = "Показать для проверки:"; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, (18 * d).toInt(), 0, (6 * d).toInt()) })
         val grid = GridLayout(this).apply { columnCount = 3 }
-        listOf("music" to "🎵 Музыка", "charge" to "🔋 Зарядка", "full" to "🎉 Салют", "timer" to "⏱ Таймер", "call" to "📞 Звонок", "cat" to "🐱 Котик",
-            "fly" to "🚀 Перелёт", "two" to "🫧 Два дела", "msg" to "💬 Сообщение", "bt" to "🎧 Наушники", "silent" to "🔕 Без звука",
+        listOf("music" to "🎵 Музыка", "charge" to "🔋 Зарядка", "full" to "🎉 Салют", "timer" to "⏱ Таймер", "call" to "📞 Звонок", "incoming" to "📲 Входящий", "cat" to "🐱 Котик",
+            "fly" to "🚀 Перелёт", "two" to "🫧 Два дела", "msg" to "💬 Сообщение", "bt" to "🎧 Наушники", "silent" to "🔕 Тихо",
             "progress" to "⬇️ Загрузка", "done" to "✅ Готово", "nav" to "🧭 Навигатор").forEach { (w, t) ->
             grid.addView(Button(this).apply { text = t; isAllCaps = false; setOnClickListener { sendBroadcast(Intent(Keys.ACTION_DEMO).setPackage("com.android.systemui").putExtra("what", w)) } })
         }

@@ -40,7 +40,7 @@ class CoreTest {
         assertTrue(toLive(NotifInfo("tel", "k", false, false, 0, "Мама", "call", ongoing = true))!!.isCall)
     }
     @Test fun messageNotice() {
-        val m = toMessage(NotifInfo("tg", "k", false, false, 0, "Бекназар", "msg", text = "привет", isMessage = true), 1000)!!
+        val m = toMessage(NotifInfo("tg", "k", false, false, 0, "Друг", "msg", text = "привет", isMessage = true), 1000)!!
         assertEquals(5000, m.untilMs); assertTrue(m.big)
         assertNull(toMessage(NotifInfo("tg", "k", false, false, 0, "Чаты", "msg", isMessage = true, isGroupSummary = true), 0))
         assertNull(toMessage(NotifInfo("tg", "k", false, false, 0, "x", null), 0))

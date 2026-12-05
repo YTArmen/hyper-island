@@ -119,7 +119,7 @@ object IslandController {
         val first = lastRinger < 0
         lastRinger = mode
         if (first) return
-        val title = when (mode) { AudioManager.RINGER_MODE_SILENT -> "Без звука"; AudioManager.RINGER_MODE_VIBRATE -> "Вибрация"; else -> "Звук" }
+        val title = when (mode) { AudioManager.RINGER_MODE_SILENT -> "Тихо"; AudioManager.RINGER_MODE_VIBRATE -> "Вибро"; else -> "Звук" }
         postNotice(Content.Notice(Content.Notice.Kind.RINGER, "", title, "", SystemClock.uptimeMillis() + 2200), null)
     }
 
@@ -226,9 +226,10 @@ object IslandController {
             "two" -> show(15_000, demoTimer(), demoMusic())
             "progress" -> show(12_000, Content.Progress("com.android.vending", "Обновление Telegram", "45 МБ из 100 МБ", 45, "demo-dl"))
             "nav" -> show(12_000, Content.Live("ru.dublgis.dgismobile", "200 м", "Поверните направо на ул. Киевская", "demo-nav"))
-            "msg" -> show(5_000, Content.Notice(Content.Notice.Kind.MSG, "org.telegram.messenger", "Бекназар", "Привет! Как остров, работает?", now + 4000))
+            "msg" -> show(5_000, Content.Notice(Content.Notice.Kind.MSG, "org.telegram.messenger", "Друг", "Привет! Как остров, работает?", now + 4000))
             "bt" -> show(4_000, Content.Notice(Content.Notice.Kind.BT, "", "CMF Buds", "Подключено", now + 3000))
-            "silent" -> show(3_000, Content.Notice(Content.Notice.Kind.RINGER, "", "Без звука", "", now + 2200))
+            "silent" -> show(3_000, Content.Notice(Content.Notice.Kind.RINGER, "", "Тихо", "", now + 2200))
+            "incoming" -> show(12_000, Content.Live("com.android.dialer", "Мама", "Входящий звонок", "demo-in", isCall = true))
             "done" -> show(3_500, Content.Notice(Content.Notice.Kind.DONE, "com.android.vending", "Готово", "Обновление Telegram", now + 2500))
             // «открыл программу → закрыл программу»: логотип улетает из острова и возвращается
             "fly" -> {
@@ -255,8 +256,44 @@ object IslandController {
         else -> null
     }
 
-    fun actsFor(c: Content): List<Act> = entryOf(c)?.acts ?: emptyList()
-    fun runAct(a: Act) = guard { sendPI(ctx, a.pi) }
+    /**
+     * Кнопки под карточкой. Для звонка всегда одни и те же: идёт разговор — «Динамик» и «Завершить»,
+     * входящий — «Отклонить» и «Ответить». Берём кнопки из уведомления звонилки, а если их там нет — системный способ.
+     */
+    fun actsFor(c: Content): List<Act> {
+        val base = entryOf(c)?.acts ?: emptyList()
+        val ongoing = c is Content.Timer && c.isCall
+        val incoming = c is Content.Live && c.isCall
+        if (!ongoing && !incoming) return base.filter { it.tone != 3 }.take(2)
+        fun pi(tone: Int) = base.firstOrNull { it.tone == tone }?.pi
+        return if (incoming) listOf(
+            Act("Отклонить", pi(1), 1) { telecom { it.endCall() } },
+            Act("Ответить", pi(2), 2) { telecom { it.acceptRingingCall() } },
+        ) else listOf(
+            Act("Динамик", pi(3), 3) { toggleSpeaker() },
+            Act("Завершить", pi(1), 1) { telecom { it.endCall() } },
+        )
+    }
+
+    fun runAct(a: Act) = guard {
+        val p = a.pi
+        if (p != null) sendPI(ctx, p) else a.run?.invoke()
+        main.postDelayed({ refresh() }, 350)
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun telecom(f: (android.telecom.TelecomManager) -> Unit) {
+        try { f(ctx.getSystemService(android.telecom.TelecomManager::class.java)) } catch (t: Throwable) { XposedBridge.log("HyperIsland telecom: $t") }
+    }
+
+    @Suppress("DEPRECATION")
+    fun speakerOn(): Boolean = try { ctx.getSystemService(AudioManager::class.java).isSpeakerphoneOn } catch (t: Throwable) { false }
+
+    @Suppress("DEPRECATION")
+    private fun toggleSpeaker() {
+        try { val am = ctx.getSystemService(AudioManager::class.java); am.isSpeakerphoneOn = !am.isSpeakerphoneOn } catch (t: Throwable) { XposedBridge.log("HyperIsland speaker: $t") }
+    }
 
     fun openFor(c: Content) = guard {
         when (c) {

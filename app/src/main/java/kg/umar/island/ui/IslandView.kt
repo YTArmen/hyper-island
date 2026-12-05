@@ -154,6 +154,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
             prev = old; sw.snap(0f); sw.target = 1f
             contentAt = now
             if (mode == Mode.EXPANDED) mode = Mode.COMPACT
+            if (nc is Content.Live && nc.isCall) { mode = Mode.EXPANDED; expandedAt = now }   // входящий звонок сразу с кнопками
             tr.snap(1f); trText = false; prevArt = null
             (nc as? Content.Progress)?.let { pct.snap(it.percent.toFloat()) }
         } else if (nc is Content.Music && old is Content.Music && (nc.title != old.title || nc.artist != old.artist)) {
@@ -176,7 +177,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         cur = nc; sec = ns; if (ns != null) secShown = ns
         acts = ctl.actsFor(nc)
         lastFg = fg
-        if (mode == Mode.EXPANDED && now - expandedAt > 8000 && !touching) mode = Mode.COMPACT
+        if (mode == Mode.EXPANDED && now - expandedAt > 8000 && !touching && !(nc is Content.Live && nc.isCall)) mode = Mode.COMPACT
         retarget(); kick()
     }
 
@@ -192,8 +193,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     private fun compactW0(c: Content): Float = when (c) {
         is Content.Charging -> dp(130f)
         is Content.Timer -> if (timerShownMs(c, System.currentTimeMillis()) >= 3_600_000) dp(172f) else dp(150f)
-        is Content.Live -> dp(184f)
-        is Content.Notice -> if (c.big) cardW() else dp(178f)
+        is Content.Notice -> if (c.big) cardW() else dp(150f)   // всплывашки и навигатор — той же ширины, что и всё остальное: не лезут на значки
         else -> dp(150f)
     }
 
@@ -371,7 +371,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         is Content.Timer -> if (k.isCall) GREEN else if (k.countDown && timerShownMs(k, System.currentTimeMillis()) < 10_000) RED else ORANGE
         is Content.Progress -> BLUE
         is Content.Live -> if (k.isCall) GREEN else BLUE
-        is Content.Notice -> when (k.kind) { Content.Notice.Kind.DONE -> GREEN; Content.Notice.Kind.RINGER -> if (k.title == "Без звука") RED else GREY; else -> BLUE }
+        is Content.Notice -> when (k.kind) { Content.Notice.Kind.DONE -> GREEN; Content.Notice.Kind.RINGER -> if (k.title == "Тихо") RED else GREY; else -> BLUE }
         else -> if (mode == Mode.NIGHT) 0xFF5E7CE2.toInt() else 0
     }
 
@@ -559,9 +559,10 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
             val l = rect.left + pad + i * (bw + gap); val y = top + (1 - sv) * dp(10f)
             tmp.set(l, y, l + bw, y + dp(34f))
             c.save(); if (pressed == key) { val sc = 1f - 0.06f * prs.value; c.scale(sc, sc, tmp.centerX(), tmp.centerY()) }
-            fill.color = withAlpha(when (act.tone) { 1 -> RED; 2 -> GREEN; else -> 0xFF2C2C2E.toInt() }, (a * sv).toInt())
+            val lit = act.tone == 3 && ctl.speakerOn()   // динамик включён — кнопка белая
+            fill.color = withAlpha(when { act.tone == 1 -> RED; act.tone == 2 -> GREEN; lit -> Color.WHITE; else -> 0xFF2C2C2E.toInt() }, (a * sv).toInt())
             c.drawRoundRect(tmp, dp(17f), dp(17f), fill)
-            text.textSize = dp(14f); text.color = withAlpha(Color.WHITE, (a * sv).toInt()); text.textAlign = Paint.Align.CENTER
+            text.textSize = dp(14f); text.color = withAlpha(if (lit) Color.BLACK else Color.WHITE, (a * sv).toInt()); text.textAlign = Paint.Align.CENTER
             c.drawText(ell(act.label, text, bw - dp(16f)), tmp.centerX(), tmp.centerY() + dp(5f), text); text.textAlign = Paint.Align.LEFT
             c.restore()
             if (live && e1 > 0.9f) buttons[key] = RectF(tmp)
@@ -617,9 +618,9 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         if (live) buttons.clear()
         if (!hideLogo) drawLogo(c, k, lerp(rect.left + pillH / 2, rect.left + pad + dp(18f), e), lerp(rect.top + pillH / 2, rect.top + dp(48f), e), lerp(rr, dp(18f), e), a, t)
         bold.textSize = lerp(dp(13f), dp(16f), e); bold.color = withAlpha(Color.WHITE, a)
-        val str = ell(k.title, bold, lerp(rect.width() / 2 - dp(27f), rect.width() - pad * 2 - dp(48f), e1))
+        val str = ell(k.title, bold, lerp(rect.width() / 2 - dp(24f), rect.width() - pad * 2 - dp(48f), e1))
         val tw = bold.measureText(str)
-        c.drawText(str, lerp(rect.right - dp(14f) - tw, rect.left + pad + dp(48f), e), lerp(rect.top + pillH / 2 + dp(4.5f), rect.top + dp(44f), e), bold)
+        c.drawText(str, lerp(rect.right - dp(11f) - tw, rect.left + pad + dp(48f), e), lerp(rect.top + pillH / 2 + dp(4.5f), rect.top + dp(44f), e), bold)
         if (e1 < 0.02f) return
         val s0 = stg(e1, 0)
         text.textSize = dp(13f); text.color = withAlpha(LIGHT, (a * s0).toInt())
@@ -652,8 +653,8 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
             drawLogo(c, k, rect.left + pillH / 2, rect.top + pillH / 2, rr * easeOutBack(age / 0.3f), a, t)
             c.restore()
             val s0 = easeOut((age - 0.06f) / 0.28f)
-            bold.textSize = dp(13f); bold.color = withAlpha(Color.WHITE, (a * s0).toInt()); bold.textAlign = Paint.Align.RIGHT
-            c.drawText(ell(k.title, bold, rect.width() / 2 - dp(27f)), rect.right - dp(14f) + (1 - s0) * dp(10f), rect.top + pillH / 2 + dp(4.5f), bold)
+            bold.textSize = dp(12.5f); bold.color = withAlpha(Color.WHITE, (a * s0).toInt()); bold.textAlign = Paint.Align.RIGHT
+            c.drawText(ell(k.title, bold, rect.width() / 2 - dp(24f)), rect.right - dp(11f) + (1 - s0) * dp(10f), rect.top + pillH / 2 + dp(4.5f), bold)
             bold.textAlign = Paint.Align.LEFT
         }
     }
@@ -670,7 +671,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
             is Content.Notice -> when (k.kind) {
                 Content.Notice.Kind.MSG -> appIcon(c, k.pkg, x, y, r, a)
                 Content.Notice.Kind.BT -> { disc(c, x, y, r, BLUE, a); headphones(c, x, y, r, a) }
-                Content.Notice.Kind.RINGER -> { val off = k.title == "Без звука"; disc(c, x, y, r, if (off) RED else 0xFF3A3A3C.toInt(), a); bell(c, x, y, r, a, off) }
+                Content.Notice.Kind.RINGER -> { val off = k.title == "Тихо"; disc(c, x, y, r, if (off) RED else 0xFF3A3A3C.toInt(), a); bell(c, x, y, r, a, off) }
                 Content.Notice.Kind.DONE -> { disc(c, x, y, r, GREEN, a); check(c, x, y, r, a) }
             }
             else -> {}
