@@ -1,0 +1,69 @@
+package kg.umar.island.settings
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.*
+import kg.umar.island.core.Keys
+
+class SettingsActivity : Activity() {
+    private lateinit var prefs: SharedPreferences
+
+    @Suppress("DEPRECATION")
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        prefs = try { getSharedPreferences(Keys.FILE, Context.MODE_WORLD_READABLE) } catch (t: Throwable) { getSharedPreferences(Keys.FILE, MODE_PRIVATE) }
+        val d = resources.displayMetrics.density
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((20 * d).toInt(), (48 * d).toInt(), (20 * d).toInt(), (24 * d).toInt()) }
+        root.addView(TextView(this).apply { text = "🏝 HyperIsland"; textSize = 26f; setTextColor(Color.WHITE) })
+        root.addView(TextView(this).apply { text = "Свой динамический остров. Включи модуль в Vector (область: Системный интерфейс) и перезапусти SystemUI."; textSize = 13f; setTextColor(0xFFAAAAAA.toInt()); setPadding(0, (6 * d).toInt(), 0, (16 * d).toInt()) })
+
+        fun sw(key: String, title: String) = root.addView(Switch(this).apply {
+            text = title; textSize = 16f; setTextColor(Color.WHITE); isChecked = prefs.getBoolean(key, true)
+            setPadding(0, (10 * d).toInt(), 0, (10 * d).toInt())
+            setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean(key, v).apply(); push() }
+        })
+        sw(Keys.ENABLED, "Остров включён")
+        sw(Keys.GLOW, "Свечение цветом обложки")
+        sw(Keys.JELLY, "Желейная пружина")
+        sw(Keys.SWIPE, "Свайп по острову — сменить трек")
+        sw(Keys.LONGPRESS, "Долгое нажатие — открыть приложение")
+        sw(Keys.NIGHT, "Ночью остров спит (00–07)")
+        sw(Keys.CAT, "Пасхалка: 5 тапов — котик")
+        sw(Keys.CONFETTI, "Салют на 100% зарядки")
+
+        fun seek(key: String, title: String, min: Float, max: Float) {
+            root.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, (14 * d).toInt(), 0, 0) })
+            root.addView(SeekBar(this).apply {
+                this.max = 100; progress = ((prefs.getFloat(key, 1f) - min) / (max - min) * 100).toInt()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { if (u) { prefs.edit().putFloat(key, min + (max - min) * p / 100f).apply(); push() } }
+                    override fun onStartTrackingTouch(s: SeekBar) {}
+                    override fun onStopTrackingTouch(s: SeekBar) {}
+                })
+            })
+        }
+        seek(Keys.SCALE, "Размер", 0.8f, 1.3f)
+        seek(Keys.SPEED, "Скорость анимации", 0.6f, 1.6f)
+
+        root.addView(TextView(this).apply { text = "Показать для проверки:"; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, (18 * d).toInt(), 0, (6 * d).toInt()) })
+        val grid = GridLayout(this).apply { columnCount = 3 }
+        listOf("music" to "🎵 Музыка", "charge" to "🔋 Зарядка", "full" to "🎉 Салют", "timer" to "⏱ Таймер", "call" to "📞 Звонок", "cat" to "🐱 Котик").forEach { (w, t) ->
+            grid.addView(Button(this).apply { text = t; isAllCaps = false; setOnClickListener { sendBroadcast(Intent(Keys.ACTION_DEMO).setPackage("com.android.systemui").putExtra("what", w)) } })
+        }
+        root.addView(grid)
+        setContentView(ScrollView(this).apply { setBackgroundColor(0xFF000000.toInt()); addView(root) })
+        window.statusBarColor = Color.BLACK
+    }
+
+    private fun push() {
+        val i = Intent(Keys.ACTION_RELOAD).setPackage("com.android.systemui")
+        for (k in listOf(Keys.ENABLED, Keys.GLOW, Keys.JELLY, Keys.SWIPE, Keys.LONGPRESS, Keys.NIGHT, Keys.CAT, Keys.CONFETTI)) i.putExtra(k, prefs.getBoolean(k, true))
+        i.putExtra(Keys.SCALE, prefs.getFloat(Keys.SCALE, 1f)); i.putExtra(Keys.SPEED, prefs.getFloat(Keys.SPEED, 1f))
+        sendBroadcast(i)
+    }
+}

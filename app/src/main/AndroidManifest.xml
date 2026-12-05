@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:label="HyperIsland" android:icon="@android:drawable/star_big_on" android:theme="@android:style/Theme.DeviceDefault">
+    <activity android:name=".settings.SettingsActivity" android:exported="true" android:label="HyperIsland">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <meta-data android:name="xposedmodule" android:value="true"/>
+    <meta-data android:name="xposeddescription" android:value="Свой динамический остров: музыка, зарядка, таймер"/>
+    <meta-data android:name="xposedminversion" android:value="82"/>
+    <meta-data android:name="xposedscope" android:resource="@array/scope"/>
+    <meta-data android:name="xposedsharedprefs" android:value="true"/>
+  </application>
+</manifest>
