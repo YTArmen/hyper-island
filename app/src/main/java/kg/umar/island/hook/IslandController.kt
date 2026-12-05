@@ -1,12 +1,21 @@
 package kg.umar.island.hook
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Application
+import android.app.KeyguardManager
+import android.app.PendingIntent
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -17,7 +26,8 @@ import de.robv.android.xposed.XposedBridge
 import kg.umar.island.core.Content
 import kg.umar.island.core.Keys
 import kg.umar.island.core.Settings
-import kg.umar.island.core.resolve
+import kg.umar.island.core.resolveAll
+import kg.umar.island.data.Act
 import kg.umar.island.data.BatterySource
 import kg.umar.island.data.MediaSource
 import kg.umar.island.data.NotifSource
@@ -37,8 +47,17 @@ object IslandController {
     var settings = Settings()
     private var dead = false
     private var screenOn = true
-    private var demo: Content? = null
+
+    private var notice: Content.Notice? = null
+    private var noticeOpen: PendingIntent? = null
+    private var pinned: String? = null
+    private var realFg: String? = null
+    private var fgOverride: String? = null
+    private var lastRinger = -1
+    private var demo: List<Content>? = null
     private var demoUntil = 0L
+    private val icons = HashMap<String, Bitmap?>()
+    private const val DEMO_PKG = "demo.app"
 
     fun start(app: Application) = guard {
         ctx = app
@@ -46,6 +65,7 @@ object IslandController {
         media = MediaSource(app, ::refresh)
         battery = BatterySource(app, ::refresh)
         NotifSource.onChange = ::refresh
+        NotifSource.onNotice = ::postNotice
         val v = IslandView(app, this)
         view = v
         val w = app.getSystemService(WindowManager::class.java)
@@ -67,12 +87,15 @@ object IslandController {
         w.addView(v, p)
         v.post { guard { v.installTouchRegion() } }
         media.start(); battery.start()
+        lastRinger = try { app.getSystemService(AudioManager::class.java).ringerMode } catch (t: Throwable) { -1 }
         val f = IntentFilter().apply {
             addAction(Keys.ACTION_RELOAD); addAction(Keys.ACTION_DEMO)
             addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }
         app.registerReceiver(rx, f, Context.RECEIVER_EXPORTED)
-        tick.run()
+        tick.run(); fgPoll.run()
         XposedBridge.log("HyperIsland started")
     }
 
@@ -83,39 +106,122 @@ object IslandController {
                 Keys.ACTION_DEMO -> demo(i.getStringExtra("what") ?: "music")
                 Intent.ACTION_SCREEN_ON -> { screenOn = true; view?.resume(); refresh() }
                 Intent.ACTION_SCREEN_OFF -> { screenOn = false; view?.pause() }
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> ringer(i.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1))
+                BluetoothDevice.ACTION_ACL_CONNECTED -> bluetooth(i, true)
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> bluetooth(i, false)
             }
         }
     }
+
+    private fun ringer(mode: Int) {
+        if (mode < 0 || mode == lastRinger) return
+        val first = lastRinger < 0
+        lastRinger = mode
+        if (first) return
+        val title = when (mode) { AudioManager.RINGER_MODE_SILENT -> "Без звука"; AudioManager.RINGER_MODE_VIBRATE -> "Вибрация"; else -> "Звук" }
+        postNotice(Content.Notice(Content.Notice.Kind.RINGER, "", title, "", SystemClock.uptimeMillis() + 2200), null)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun bluetooth(i: Intent, on: Boolean) {
+        try {
+            val dev = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+            if (dev.bluetoothClass?.majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO) return
+            val name = (dev.alias ?: dev.name ?: "Наушники").toString()
+            postNotice(Content.Notice(Content.Notice.Kind.BT, "", name, if (on) "Подключено" else "Отключено", SystemClock.uptimeMillis() + 3000), null)
+        } catch (t: Throwable) { }
+    }
+
+    private fun postNotice(n: Content.Notice, open: PendingIntent?) = guard {
+        if (!settings.notices) return@guard
+        if (n.kind == Content.Notice.Kind.MSG) {
+            if (n.pkg == fg()) return@guard
+            // на заблокированном экране текст сообщений не показываем
+            if (try { ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked } catch (t: Throwable) { false }) return@guard
+        }
+        notice = n; noticeOpen = open
+        refresh()
+        main.postDelayed({ refresh() }, (n.untilMs - SystemClock.uptimeMillis()).coerceAtLeast(0) + 30)
+    }
+
+    fun dismissNotice() { notice = null; noticeOpen = null; demo = demo?.filter { it !is Content.Notice }; refresh() }
+    fun openNotice() { noticeOpen?.let { sendPI(ctx, it) } ?: notice?.pkg?.takeIf { it.isNotEmpty() }?.let { openPkg(ctx, it) }; dismissNotice() }
 
     private val tick = object : Runnable {
         override fun run() { if (screenOn) refresh(); main.postDelayed(this, 1000) }
     }
 
+    /** Какое приложение сейчас на экране: когда оно открыто, остров про него прячется. */
+    private val fgPoll = object : Runnable {
+        private var logged = false
+        override fun run() {
+            if (screenOn && !dead) {
+                val top = try {
+                    @Suppress("DEPRECATION")
+                    ctx.getSystemService(ActivityManager::class.java).getRunningTasks(1).firstOrNull()?.topActivity?.packageName
+                } catch (t: Throwable) { null }
+                if (!logged) { logged = true; XposedBridge.log("HyperIsland fg: $top") }
+                if (top != realFg) { realFg = top; refresh() }
+            }
+            main.postDelayed(this, 300)
+        }
+    }
+
+    private fun fg(): String? = fgOverride ?: realFg
+
+    private fun landscape(): Boolean = try {
+        ctx.getSystemService(DisplayManager::class.java).getDisplay(0).rotation != 0
+    } catch (t: Throwable) { false }
+
     fun refresh() = guard {
         val v = view ?: return@guard
         val now = SystemClock.uptimeMillis()
-        val c = when {
-            !settings.enabled -> Content.Idle
-            demo != null && now < demoUntil -> demo!!
-            else -> { demo = null; resolve(media.current(), battery.charging, NotifSource.timers.values.map { it.first }, now) }
+        if (notice?.let { it.untilMs <= now } == true) { notice = null; noticeOpen = null }
+        val all: List<Content> = when {
+            !settings.enabled || landscape() -> emptyList()
+            demo != null && now < demoUntil -> demo!!.filter { it !is Content.Notice || it.untilMs > now }
+            else -> {
+                demo = null; fgOverride = null
+                resolveAll(media.current(), battery.charging, NotifSource.live.values.map { it.content }, notice, now, pinned)
+            }
         }
-        v.setContent(c)
+        val top = fg()
+        val shown = if (settings.hideFg && top != null) all.filter { it.pkg.isEmpty() || it.pkg != top } else all
+        v.setContents(shown, top)
     }
+
+    private fun demoMusic() = Content.Music("Демо трек — HyperIsland", "Тёма & Claude", true, 30_000, 200_000, 0xFFE0457B.toInt(), DEMO_PKG, liked = false, shuffle = false)
+    private fun demoTimer() = Content.Timer(System.currentTimeMillis() + 95_000, true, false, "Таймер", "com.google.android.deskclock", key = "demo-timer")
 
     private fun demo(what: String) {
         val now = SystemClock.uptimeMillis()
+        fgOverride = null
+        fun show(ms: Long, vararg c: Content) { demo = c.toList(); demoUntil = now + ms }
         when (what) {
             "charge" -> { demo = null; battery.demo() }
             "full" -> { demo = null; battery.demoFull() }
             "cat" -> view?.startCat()
-            "timer" -> { demo = Content.Timer(System.currentTimeMillis() + 95_000, true, false, "Таймер", "com.google.android.deskclock"); demoUntil = now + 10_000 }
-            "call" -> { demo = Content.Timer(System.currentTimeMillis() - 42_000, false, false, "Мама", "com.android.dialer", isCall = true); demoUntil = now + 10_000 }
-            else -> { demo = Content.Music("Демо трек — HyperIsland", "Тёма & Claude", true, 30_000, 200_000, 0xFFE0457B.toInt()); demoUntil = now + 15_000 }
+            "timer" -> show(12_000, demoTimer())
+            "call" -> show(12_000, Content.Timer(System.currentTimeMillis() - 42_000, false, false, "Мама", "com.android.dialer", isCall = true, key = "demo-call"))
+            "two" -> show(15_000, demoTimer(), demoMusic())
+            "progress" -> show(12_000, Content.Progress("com.android.vending", "Обновление Telegram", "45 МБ из 100 МБ", 45, "demo-dl"))
+            "nav" -> show(12_000, Content.Live("ru.dublgis.dgismobile", "200 м", "Поверните направо на ул. Киевская", "demo-nav"))
+            "msg" -> show(5_000, Content.Notice(Content.Notice.Kind.MSG, "org.telegram.messenger", "Бекназар", "Привет! Как остров, работает?", now + 4000))
+            "bt" -> show(4_000, Content.Notice(Content.Notice.Kind.BT, "", "CMF Buds", "Подключено", now + 3000))
+            "silent" -> show(3_000, Content.Notice(Content.Notice.Kind.RINGER, "", "Без звука", "", now + 2200))
+            "done" -> show(3_500, Content.Notice(Content.Notice.Kind.DONE, "com.android.vending", "Готово", "Обновление Telegram", now + 2500))
+            // «открыл программу → закрыл программу»: логотип улетает из острова и возвращается
+            "fly" -> {
+                show(12_000, demoMusic())
+                main.postDelayed({ fgOverride = DEMO_PKG; refresh() }, 2500)
+                main.postDelayed({ fgOverride = null; refresh() }, 5000)
+            }
+            else -> show(15_000, demoMusic())
         }
         refresh()
     }
 
-    fun setWindow(w: Int, h: Int, touchable: Boolean, watchOutside: Boolean) = guard {
+    fun setWindow(w: Int, h: Int, touchable: Boolean) = guard {
         val p = lp ?: return@guard
         val nt = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         val newFlags = if (touchable) p.flags and nt.inv() else p.flags or nt
@@ -124,29 +230,64 @@ object IslandController {
         wm?.updateViewLayout(view, p)
     }
 
+    private fun entryOf(c: Content) = when (c) {
+        is Content.Timer -> NotifSource.live[c.key]; is Content.Progress -> NotifSource.live[c.key]; is Content.Live -> NotifSource.live[c.key]
+        else -> null
+    }
+
+    fun actsFor(c: Content): List<Act> = entryOf(c)?.acts ?: emptyList()
+    fun runAct(a: Act) = guard { sendPI(ctx, a.pi) }
+
     fun openFor(c: Content) = guard {
         when (c) {
             is Content.Music -> media.openApp()
-            is Content.Timer -> NotifSource.timers.values.firstOrNull { it.first == c }?.second?.let { sendPI(ctx, it) } ?: openPkg(ctx, c.pkg)
-            else -> {}
+            is Content.Notice -> openNotice()
+            else -> entryOf(c)?.open?.let { sendPI(ctx, it) } ?: c.pkg.takeIf { it.isNotEmpty() }?.let { openPkg(ctx, it) }
         }
+    }
+
+    /** Тап по пузырьку: вытащить это содержимое в остров. */
+    fun pin(key: String) { pinned = key; demo?.let { d -> d.firstOrNull { kg.umar.island.core.slotKey(it) == key }?.let { p -> demo = listOf(p) + (d - p) } }; refresh() }
+
+    fun toggleLike() = guard {
+        val d = demo
+        if (d != null) { demo = d.map { if (it is Content.Music) it.copy(liked = it.liked != true) else it }; refresh() } else media.toggleLike()
+    }
+
+    fun toggleShuffle() = guard {
+        val d = demo
+        if (d != null) { demo = d.map { if (it is Content.Music) it.copy(shuffle = it.shuffle != true) else it }; refresh() } else media.toggleShuffle()
+    }
+
+    /** Значок приложения (логотип) — для загрузок, навигатора, сообщений. */
+    fun icon(pkg: String): Bitmap? {
+        if (pkg.isEmpty()) return null
+        if (!icons.containsKey(pkg)) icons[pkg] = try {
+            val dr = ctx.packageManager.getApplicationIcon(pkg)
+            val b = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
+            dr.setBounds(0, 0, 144, 144); dr.draw(Canvas(b)); b
+        } catch (t: Throwable) { null }
+        return icons[pkg]
     }
 
     private fun readPrefs(): Settings = try {
         val p = XSharedPreferences("kg.umar.island", Keys.FILE)
+        fun b(k: String) = p.getBoolean(k, true)
         Settings(
-            p.getBoolean(Keys.ENABLED, true), p.getBoolean(Keys.GLOW, true), p.getBoolean(Keys.JELLY, true),
-            p.getBoolean(Keys.SWIPE, true), p.getBoolean(Keys.LONGPRESS, true), p.getBoolean(Keys.NIGHT, true),
-            p.getBoolean(Keys.CAT, true), p.getBoolean(Keys.CONFETTI, true), p.getFloat(Keys.SCALE, 1f), p.getFloat(Keys.SPEED, 1f),
+            b(Keys.ENABLED), b(Keys.GLOW), b(Keys.JELLY), b(Keys.SWIPE), b(Keys.LONGPRESS), b(Keys.NIGHT), b(Keys.CAT), b(Keys.CONFETTI),
+            p.getFloat(Keys.SCALE, 1f), p.getFloat(Keys.SPEED, 1f),
+            b(Keys.HIDE_FG), b(Keys.NOTICES), b(Keys.BUBBLE), b(Keys.FLY),
         )
     } catch (t: Throwable) { Settings() }
 
-    private fun fromIntent(i: Intent) = Settings(
-        i.getBooleanExtra(Keys.ENABLED, true), i.getBooleanExtra(Keys.GLOW, true), i.getBooleanExtra(Keys.JELLY, true),
-        i.getBooleanExtra(Keys.SWIPE, true), i.getBooleanExtra(Keys.LONGPRESS, true), i.getBooleanExtra(Keys.NIGHT, true),
-        i.getBooleanExtra(Keys.CAT, true), i.getBooleanExtra(Keys.CONFETTI, true),
-        i.getFloatExtra(Keys.SCALE, 1f).coerceIn(0.7f, 1.4f), i.getFloatExtra(Keys.SPEED, 1f).coerceIn(0.4f, 2f),
-    )
+    private fun fromIntent(i: Intent): Settings {
+        fun b(k: String) = i.getBooleanExtra(k, true)
+        return Settings(
+            b(Keys.ENABLED), b(Keys.GLOW), b(Keys.JELLY), b(Keys.SWIPE), b(Keys.LONGPRESS), b(Keys.NIGHT), b(Keys.CAT), b(Keys.CONFETTI),
+            i.getFloatExtra(Keys.SCALE, 1f).coerceIn(0.7f, 1.4f), i.getFloatExtra(Keys.SPEED, 1f).coerceIn(0.4f, 2f),
+            b(Keys.HIDE_FG), b(Keys.NOTICES), b(Keys.BUBBLE), b(Keys.FLY),
+        )
+    }
 
     /** Любая ошибка — убираем остров до перезапуска SystemUI, чтобы не уронить систему. */
     fun guard(block: () -> Unit) {

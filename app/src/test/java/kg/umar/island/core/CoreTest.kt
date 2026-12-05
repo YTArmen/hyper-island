@@ -28,6 +28,53 @@ class CoreTest {
     }
     @Test fun mediaNotifIsNotTimer() = assertNull(toTimer(NotifInfo("ru.yandex.music", "k", true, false, 5, "дом", null, isMedia = true)))
     @Test fun callCategory() = assertTrue(toTimer(NotifInfo("p", "k", true, false, 5, "t", "call"))!!.isCall)
+    @Test fun progressPercent() {
+        val p = toProgress(NotifInfo("dl", "k", false, false, 0, "file.zip", null, progress = 45, progressMax = 90))!!
+        assertEquals(50, p.percent)
+        assertNull(toProgress(NotifInfo("dl", "k", false, false, 0, "t", null, progress = 1, progressMax = 10, indeterminate = true)))
+        assertNull(toProgress(NotifInfo("dl", "k", false, false, 0, "t", null)))
+    }
+    @Test fun navigationIsLive() {
+        assertNotNull(toLive(NotifInfo("gis", "k", false, false, 0, "200 м", "navigation", ongoing = true)))
+        assertNull(toLive(NotifInfo("gis", "k", false, false, 0, "200 м", "navigation")))
+        assertTrue(toLive(NotifInfo("tel", "k", false, false, 0, "Мама", "call", ongoing = true))!!.isCall)
+    }
+    @Test fun messageNotice() {
+        val m = toMessage(NotifInfo("tg", "k", false, false, 0, "Бекназар", "msg", text = "привет", isMessage = true), 1000)!!
+        assertEquals(5000, m.untilMs); assertTrue(m.big)
+        assertNull(toMessage(NotifInfo("tg", "k", false, false, 0, "Чаты", "msg", isMessage = true, isGroupSummary = true), 0))
+        assertNull(toMessage(NotifInfo("tg", "k", false, false, 0, "x", null), 0))
+    }
+    @Test fun musicAndTimerBothListed() {
+        val t = timer.copy(key = "a")
+        assertEquals(listOf(t, music), resolveAll(music, null, listOf(t), null, 0))
+        assertEquals(listOf(music, t), resolveAll(music, null, listOf(t), null, 0, pinned = "music"))
+    }
+    @Test fun noticeGoesFirstThenExpires() {
+        val n = Content.Notice(Content.Notice.Kind.RINGER, "", "Без звука", "", 500)
+        assertEquals(listOf(n, music), resolveAll(music, null, emptyList(), n, 0))
+        assertEquals(listOf(music), resolveAll(music, null, emptyList(), n, 500))
+    }
+    @Test fun callBeatsPinnedMusic() {
+        val call = timer.copy(isCall = true, key = "c")
+        assertEquals(call, resolveAll(music, null, listOf(call), null, 0, pinned = "music").first())
+    }
+    @Test fun sameSlotWhenOnlyDataChanges() {
+        assertEquals(slotKey(music), slotKey(music.copy(positionMs = 999, title = "Other")))
+        assertNotEquals(slotKey(timer.copy(key = "a")), slotKey(timer.copy(key = "b")))
+    }
+    @Test fun yandexLike() {
+        assertEquals(1 to false, findLike(listOf("Не нравится Не выбрано", "Нравится Не выбрано")))
+        assertEquals(1 to true, findLike(listOf("Не нравится Не выбрано", "Нравится Выбрано")))
+        assertEquals(0 to null, findLike(listOf("Like", "Shuffle")))
+        assertNull(findLike(listOf("Dislike", "Repeat")))
+    }
+    @Test fun easings() {
+        assertEquals(0f, easeOut(0f), 1e-4f); assertEquals(1f, easeOut(1f), 1e-4f)
+        assertEquals(1f, easeOutBack(1f), 1e-4f); assertTrue((1..9).any { easeOutBack(it / 10f) > 1f })
+        assertEquals(0f, stagger(0.3f, 0), 1e-4f); assertTrue(stagger(0.6f, 0) > stagger(0.6f, 2))
+        assertEquals(1f, stagger(1f, 3), 1e-4f)
+    }
     @Test fun fmtWorks() {
         assertEquals("4:05", fmt(245_000)); assertEquals("1:02:03", fmt(3_723_000)); assertEquals("0:00", fmt(-5))
     }

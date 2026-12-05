@@ -35,6 +35,10 @@ class SettingsActivity : Activity() {
         sw(Keys.NIGHT, "Ночью остров спит (00–07)")
         sw(Keys.CAT, "Пасхалка: 5 тапов — котик")
         sw(Keys.CONFETTI, "Салют на 100% зарядки")
+        sw(Keys.FLY, "Логотип перелетает в остров и обратно")
+        sw(Keys.HIDE_FG, "Прятать, пока само приложение открыто")
+        sw(Keys.BUBBLE, "Второе дело — пузырьком рядом")
+        sw(Keys.NOTICES, "Всплывашки: сообщения, наушники, звук")
 
         fun seek(key: String, title: String, min: Float, max: Float) {
             root.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, (14 * d).toInt(), 0, 0) })
@@ -52,7 +56,9 @@ class SettingsActivity : Activity() {
 
         root.addView(TextView(this).apply { text = "Показать для проверки:"; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, (18 * d).toInt(), 0, (6 * d).toInt()) })
         val grid = GridLayout(this).apply { columnCount = 3 }
-        listOf("music" to "🎵 Музыка", "charge" to "🔋 Зарядка", "full" to "🎉 Салют", "timer" to "⏱ Таймер", "call" to "📞 Звонок", "cat" to "🐱 Котик").forEach { (w, t) ->
+        listOf("music" to "🎵 Музыка", "charge" to "🔋 Зарядка", "full" to "🎉 Салют", "timer" to "⏱ Таймер", "call" to "📞 Звонок", "cat" to "🐱 Котик",
+            "fly" to "🚀 Перелёт", "two" to "🫧 Два дела", "msg" to "💬 Сообщение", "bt" to "🎧 Наушники", "silent" to "🔕 Без звука",
+            "progress" to "⬇️ Загрузка", "done" to "✅ Готово", "nav" to "🧭 Навигатор").forEach { (w, t) ->
             grid.addView(Button(this).apply { text = t; isAllCaps = false; setOnClickListener { sendBroadcast(Intent(Keys.ACTION_DEMO).setPackage("com.android.systemui").putExtra("what", w)) } })
         }
         root.addView(grid)
@@ -62,7 +68,7 @@ class SettingsActivity : Activity() {
 
     private fun push() {
         val i = Intent(Keys.ACTION_RELOAD).setPackage("com.android.systemui")
-        for (k in listOf(Keys.ENABLED, Keys.GLOW, Keys.JELLY, Keys.SWIPE, Keys.LONGPRESS, Keys.NIGHT, Keys.CAT, Keys.CONFETTI)) i.putExtra(k, prefs.getBoolean(k, true))
+        for (k in Keys.BOOLS) i.putExtra(k, prefs.getBoolean(k, true))
         i.putExtra(Keys.SCALE, prefs.getFloat(Keys.SCALE, 1f)); i.putExtra(Keys.SPEED, prefs.getFloat(Keys.SPEED, 1f))
         sendBroadcast(i)
     }
