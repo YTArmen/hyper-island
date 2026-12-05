@@ -26,6 +26,7 @@ class CoreTest {
         assertEquals(60_000, timerShownMs(t, 5_000))
         assertEquals(0, timerShownMs(t, 70_000))
     }
+    @Test fun mediaNotifIsNotTimer() = assertNull(toTimer(NotifInfo("ru.yandex.music", "k", true, false, 5, "дом", null, isMedia = true)))
     @Test fun callCategory() = assertTrue(toTimer(NotifInfo("p", "k", true, false, 5, "t", "call"))!!.isCall)
     @Test fun fmtWorks() {
         assertEquals("4:05", fmt(245_000)); assertEquals("1:02:03", fmt(3_723_000)); assertEquals("0:00", fmt(-5))

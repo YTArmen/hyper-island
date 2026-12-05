@@ -65,6 +65,7 @@ object IslandController {
         }
         lp = p
         w.addView(v, p)
+        v.post { guard { v.installTouchRegion() } }
         media.start(); battery.start()
         val f = IntentFilter().apply {
             addAction(Keys.ACTION_RELOAD); addAction(Keys.ACTION_DEMO)

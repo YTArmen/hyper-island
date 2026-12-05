@@ -44,6 +44,8 @@ object NotifSource {
             countDown = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
             whenMs = n.`when`, title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "",
             category = n.category,
+            isMedia = ex.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
+                (ex.getString(Notification.EXTRA_TEMPLATE) ?: "").contains("MediaStyle"),
         )
         val t = toTimer(info)
         val changed = if (t != null) { timers[sbn.key] = t to n.contentIntent; true } else timers.remove(sbn.key) != null

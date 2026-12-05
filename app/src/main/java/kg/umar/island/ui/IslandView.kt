@@ -9,6 +9,7 @@ import android.text.TextUtils
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import kg.umar.island.core.*
 import kg.umar.island.hook.IslandController
 import java.util.Calendar
@@ -99,14 +100,53 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         return min(bw, screenW) to bh
     }
 
+    /** Окно постоянного размера (без мерцания), касания — только в области пилюли. */
+    val touchRect = Rect()
+    var regionMode = false
+
     private fun updateWindow() {
+        val touchable = (mode == Mode.COMPACT || mode == Mode.EXPANDED || (mode == Mode.NIGHT && s.cat)) && !confettiActive()
+        if (regionMode) {
+            if (touchable) {
+                val cx = width / 2f
+                touchRect.set((cx - w.target / 2 - dp(6f)).toInt(), 0, (cx + w.target / 2 + dp(6f)).toInt(), (topOff + h.target + dp(6f)).toInt())
+            } else touchRect.setEmpty()
+            ctl.setWindow(fixedW(), fixedH(), true, true)
+            invalidate()
+            return
+        }
         val settled = !w.moving() && !h.moving()
         val pw = if (settled) w.target else max(w.value, w.target)
         val ph = if (settled) h.target else max(h.value, h.target)
         val (bw, bh) = boxFor(pw, ph)
-        val touchable = (mode == Mode.COMPACT || mode == Mode.EXPANDED || (mode == Mode.NIGHT && s.cat)) && !confettiActive()
         ctl.setWindow(bw, bh, touchable, mode == Mode.EXPANDED)
     }
+
+    fun fixedW() = resources.displayMetrics.widthPixels
+    fun fixedH() = dp(270f).toInt()
+
+    /** Скрытый API: ViewTreeObserver.OnComputeInternalInsetsListener через Proxy. */
+    fun installTouchRegion(): Boolean = try {
+        val lc = Class.forName("android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
+        val proxy = java.lang.reflect.Proxy.newProxyInstance(lc.classLoader, arrayOf(lc)) { self, m, args ->
+            when (m.name) {
+                "onComputeInternalInsets" -> {
+                    val info = args!![0]
+                    info.javaClass.getMethod("setTouchableInsets", Int::class.javaPrimitiveType).invoke(info, 3)
+                    (info.javaClass.getField("touchableRegion").get(info) as Region).set(touchRect)
+                    null
+                }
+                "hashCode" -> System.identityHashCode(self)
+                "equals" -> self === args?.get(0)
+                "toString" -> "HyperIslandInsets"
+                else -> null
+            }
+        }
+        ViewTreeObserver::class.java.getMethod("addOnComputeInternalInsetsListener", lc).invoke(viewTreeObserver, proxy)
+        regionMode = true
+        updateWindow()
+        true
+    } catch (t: Throwable) { de.robv.android.xposed.XposedBridge.log("HyperIsland: touch region failed, fallback: $t"); false }
 
     private fun Spring.moving() = abs(value - target) > 0.5f || abs(velocity) > 1f
 
@@ -121,7 +161,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
                 val wasMoving = w.moving() || h.moving()
                 w.step(dt); h.step(dt); nx.step(dt); fade.step(dt)
                 stepConfetti(dt)
-                if (wasMoving && !w.moving() && !h.moving()) updateWindow()
+                if (!regionMode && wasMoving && !w.moving() && !h.moving()) updateWindow()
                 if (catStart > 0 && now - catStart > 2600) catStart = 0
                 invalidate()
                 if (!paused && needsFrames()) kick()

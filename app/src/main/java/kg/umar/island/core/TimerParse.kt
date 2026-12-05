@@ -3,11 +3,12 @@ package kg.umar.island.core
 data class NotifInfo(
     val pkg: String, val key: String, val showChrono: Boolean, val countDown: Boolean,
     val whenMs: Long, val title: String, val category: String?,
+    val isMedia: Boolean = false,
 )
 
 /** Уведомление с хронометром → таймер. Звонок — category "call". */
 fun toTimer(n: NotifInfo): Content.Timer? {
-    if (!n.showChrono || n.whenMs <= 0L) return null
+    if (!n.showChrono || n.whenMs <= 0L || n.isMedia || n.category == "transport") return null
     return Content.Timer(n.whenMs, n.countDown, false, n.title, n.pkg, isCall = n.category == "call")
 }
 
