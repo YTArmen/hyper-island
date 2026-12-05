@@ -83,6 +83,7 @@ object IslandController {
             fitInsetsTypes = 0
             title = "HyperIsland"
         }
+        try { WindowManager.LayoutParams::class.java.getMethod("setTrustedOverlay").invoke(p) } catch (_: Throwable) {}
         lp = p
         w.addView(v, p)
         v.post { guard { v.installTouchRegion() } }
@@ -95,7 +96,7 @@ object IslandController {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }
         app.registerReceiver(rx, f, Context.RECEIVER_EXPORTED)
-        tick.run(); fgPoll.run()
+        tick.run(); fgPoll.run(); watchTasks(app)
         XposedBridge.log("HyperIsland started")
     }
 
@@ -153,18 +154,30 @@ object IslandController {
 
     /** Какое приложение сейчас на экране: когда оно открыто, остров про него прячется. */
     private val fgPoll = object : Runnable {
-        private var logged = false
-        override fun run() {
-            if (screenOn && !dead) {
-                val top = try {
-                    @Suppress("DEPRECATION")
-                    ctx.getSystemService(ActivityManager::class.java).getRunningTasks(1).firstOrNull()?.topActivity?.packageName
-                } catch (t: Throwable) { null }
-                if (!logged) { logged = true; XposedBridge.log("HyperIsland fg: $top") }
-                if (top != realFg) { realFg = top; refresh() }
+        override fun run() { checkFg(); main.postDelayed(this, 300) }
+    }
+
+    private fun checkFg() {
+        if (!screenOn || dead) return
+        val top = try {
+            @Suppress("DEPRECATION")
+            ctx.getSystemService(ActivityManager::class.java).getRunningTasks(1).firstOrNull()?.topActivity?.packageName
+        } catch (t: Throwable) { null }
+        if (top != realFg) { realFg = top; refresh() }
+    }
+
+    /** Мгновенно узнаём о смене программы (не дожидаясь опроса) — системный слушатель стека задач. */
+    private var taskListener: Any? = null
+    private fun watchTasks(app: Application) {
+        try {
+            val l = object : android.app.TaskStackListener() {
+                override fun onTaskStackChanged() { main.post { guard { checkFg() } }; main.postDelayed({ guard { checkFg() } }, 120) }
             }
-            main.postDelayed(this, 300)
-        }
+            taskListener = l
+            val atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
+            atm.javaClass.methods.first { it.name == "registerTaskStackListener" }.invoke(atm, l)
+            XposedBridge.log("HyperIsland: task listener on")
+        } catch (t: Throwable) { XposedBridge.log("HyperIsland: task listener off: $t") }
     }
 
     private fun fg(): String? = fgOverride ?: realFg

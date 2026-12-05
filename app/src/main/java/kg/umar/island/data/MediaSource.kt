@@ -29,6 +29,8 @@ class MediaSource(private val ctx: Context, private val onChange: () -> Unit) {
     var art: Bitmap? = null; private set
     private var color = 0
     private var artKey: Any? = null
+    private var artSig = 0
+    private var meta: MediaMetadata? = null   // держим сами: каждый вызов c.metadata отдаёт ту же обложку новым объектом
     private var pausedAt = 0L
 
     // лайк и перемешка
@@ -42,7 +44,7 @@ class MediaSource(private val ctx: Context, private val onChange: () -> Unit) {
 
     private val cb = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) { onChange() }
-        override fun onMetadataChanged(metadata: MediaMetadata?) { askShuffle(); onChange() }
+        override fun onMetadataChanged(metadata: MediaMetadata?) { meta = metadata; askShuffle(); onChange() }
         override fun onSessionDestroyed() { pick() }
     }
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { pick() }
@@ -58,6 +60,7 @@ class MediaSource(private val ctx: Context, private val onChange: () -> Unit) {
         if (best?.sessionToken != ctrl?.sessionToken) {
             ctrl?.unregisterCallback(cb)
             ctrl = best
+            meta = best?.metadata
             extra = null; shuffleMode = null; shuffleGuess = null
             best?.registerCallback(cb, main)
             best?.let(::fetchExtraBinder)
@@ -68,7 +71,7 @@ class MediaSource(private val ctx: Context, private val onChange: () -> Unit) {
     /** null, если играть нечего или пауза дольше минуты. */
     fun current(): Content.Music? {
         val c = ctrl ?: return null
-        val md = c.metadata ?: return null
+        val md = meta ?: c.metadata?.also { meta = it } ?: return null
         val st = c.playbackState
         val playing = st?.state == PlaybackState.STATE_PLAYING || st?.state == PlaybackState.STATE_BUFFERING
         val now = SystemClock.elapsedRealtime()
@@ -76,11 +79,13 @@ class MediaSource(private val ctx: Context, private val onChange: () -> Unit) {
         val bmp = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if (bmp !== artKey) {
-            artKey = bmp; art = bmp
-            color = try {
-                bmp?.let { val s = Bitmap.createScaledBitmap(it.copy(Bitmap.Config.ARGB_8888, false), 24, 24, true); IntArray(576).also { px -> s.getPixels(px, 0, 24, 0, 0, 24, 24) } }
-                    .let(::glowColor)
-            } catch (t: Throwable) { glowColor(null) }
+            artKey = bmp
+            val px = try {
+                bmp?.let { val s = Bitmap.createScaledBitmap(it.copy(Bitmap.Config.ARGB_8888, false), 24, 24, true); IntArray(576).also { p -> s.getPixels(p, 0, 24, 0, 0, 24, 24) } }
+            } catch (t: Throwable) { null }
+            val sig = px?.contentHashCode() ?: 0
+            // та же картинка, присланная заново, — не новая обложка (иначе она «пульсирует»)
+            if (sig != artSig || art == null || bmp == null) { artSig = sig; art = bmp; color = glowColor(px) }
         }
         var pos = st?.position ?: 0L
         if (playing && st != null && st.lastPositionUpdateTime > 0) pos += ((now - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()

@@ -68,7 +68,10 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     private var skipAt = 0L; private var skipDir = 1
 
     // перелёт логотипа
-    private var flyC: Content? = null; private var flyIn = false; private var flyStart = 0L; private var flyDur = 1L
+    // программа ↔ остров: 1 — программа сворачивается наверх и становится островом, 2 — остров раскрывается в программу
+    private var ghMode = 0; private var ghC: Content? = null; private var ghStart = 0L; private var ghDur = 1L
+    private val ghFrom = RectF(); private var ghFromBig = false
+    private var suppressKey: String? = null; private var suppressUntil = 0L
     // исчезновение: остров собирается в шарик и улетает (вверх; а если открыли приложение — вниз, в него)
     private var exitC: Content? = null; private var exitStart = 0L; private var exitDown = false
     private val gatherMs get() = (190f / s.speed).toLong()
@@ -134,11 +137,16 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
 
         if (changed) {
             exitC = null
-            if (s.fly && nc.pkg.isNotEmpty() && nc.pkg == lastFg && nc.pkg != fg) startFly(nc, true)
-            if (nc is Content.Idle && old !is Content.Idle && !night() && vis.value > 0.5f) {
-                exitC = old; exitStart = now
-                exitDown = s.fly && old.pkg.isNotEmpty() && old.pkg == fg
+            if (s.fly && ghMode == 0 && nc.pkg.isNotEmpty() && nc.pkg == lastFg && nc.pkg != fg) {
+                ghMode = 1; ghC = nc; ghStart = now; ghDur = (540f / s.speed).toLong().coerceAtLeast(150)
+                if (nc is Content.Music) shownArt = if (nc.pkg == DEMO) null else ctl.media.art
             }
+            if (nc is Content.Idle && old !is Content.Idle) {
+                val opened = ghMode == 2 || suppressKey == slotKey(old)   // сами раскрыли в программу — шарик не нужен
+                if (opened) vis.snap(0f)
+                else if (!night() && vis.value > 0.5f) { exitC = old; exitStart = now }
+            }
+            if (ghMode != 2) suppressKey = null
             prev = old; sw.snap(0f); sw.target = 1f
             contentAt = now
             if (mode == Mode.EXPANDED) mode = Mode.COMPACT
@@ -212,12 +220,12 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
 
     // ---------- окно и область касаний ----------
     fun fixedW() = resources.displayMetrics.widthPixels
-    fun fixedH() = dp(270f).toInt()
+    fun fixedH() = resources.displayMetrics.heightPixels   // во весь экран: программа «втягивается» в остров и раскрывается обратно
 
     private fun updateTouch() {
         if (!regionMode) return
         touch.setEmpty()
-        val on = (mode == Mode.COMPACT || mode == Mode.EXPANDED || (mode == Mode.NIGHT && s.cat)) && !confettiActive()
+        val on = (mode == Mode.COMPACT || mode == Mode.EXPANDED || (mode == Mode.NIGHT && s.cat)) && !confettiActive() && suppressKey == null && ghMode != 2
         if (on && width > 0) {
             val cx = width / 2f + sh.target
             val l = cx - w.target / 2
@@ -266,15 +274,12 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
                 for (x in springs) if (x.step(dt)) mv = true
                 moving = mv
                 stepConfetti(dt); stepHearts(dt, now)
-                if (flyC != null && now - flyStart >= flyDur) {
-                    if (flyIn) { w.velocity += dp(420f); h.velocity += dp(90f) }   // капля «проглотила» логотип
-                    flyC = null
-                }
+                if (ghMode != 0 && now - ghStart >= ghDur) endGhost(now)
+                if (suppressKey != null && now >= suppressUntil) { suppressKey = null; vis.snap(0f); retarget() }
                 val xc = exitC
                 if (xc != null) {
                     val el = now - exitStart
-                    if (exitDown && el >= gatherMs) { exitC = null; vis.snap(0f); startFly(xc, false) }
-                    else if (el >= gatherMs + leaveMs) { exitC = null; vis.snap(0f) }
+                    if (el >= gatherMs + leaveMs) { exitC = null; vis.snap(0f) }
                 }
                 if (sw.value >= 1f) prev = null
                 if (bub.value <= 0.01f && bub.target == 0f) secShown = sec
@@ -285,7 +290,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         }
     }
 
-    private fun needsFrames() = moving || mode != Mode.HIDDEN || flyC != null || exitC != null || confettiActive() || catStart > 0 || hearts.isNotEmpty()
+    private fun needsFrames() = moving || mode != Mode.HIDDEN || ghMode != 0 || exitC != null || confettiActive() || catStart > 0 || hearts.isNotEmpty()
 
     private fun kick() {
         if (running || paused) return
@@ -297,7 +302,9 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val now = SystemClock.uptimeMillis()
         val t = (now - t0) / 1000f
-        if (mode == Mode.HIDDEN && vis.value <= 0.004f && flyC == null && exitC == null && confetti.isEmpty() && catStart == 0L) return
+        if (ghMode != 0) { drawGhost(c, now, t); drawConfetti(c); return }
+        if (suppressKey != null && slotKey(cur) == suppressKey) return
+        if (mode == Mode.HIDDEN && vis.value <= 0.004f && exitC == null && confetti.isEmpty() && catStart == 0L) return
         val cx = width / 2f + nx.value + sh.value
         val pw = max(w.value, dp(8f)); val ph = max(h.value, dp(8f))
         rect.set(cx - pw / 2, topOff, cx + pw / 2, topOff + ph)
@@ -349,7 +356,6 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         if (leaving) c.restore()
 
         drawBubble(c, t)
-        drawFly(c, t, now)
         drawConfetti(c)
     }
 
@@ -374,8 +380,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
 
     private fun drawContent(c: Canvas, k: Content, a: Int, t: Float, now: Long) {
         if (a <= 0) return
-        val f = flyC
-        val hideLogo = (f != null && flyIn && slotKey(f) == slotKey(k)) || (exitC != null && k === prev)
+        val hideLogo = exitC != null && k === prev
         val isCur = k === cur
         val e = if (isCur) ex.value else 0f
         when (k) {
@@ -442,7 +447,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         stroke.strokeWidth = dp(4f) + dp(3f) * sk; stroke.color = withAlpha(0xFF3A3A3C.toInt(), (a * s2).toInt()); c.drawLine(pl, py, pr, py, stroke)
         stroke.color = withAlpha(Color.WHITE, (a * s2).toInt()); c.drawLine(pl, py, pl + (pr - pl) * frac, py, stroke)
         if (sk > 0.01f) { fill.color = withAlpha(Color.WHITE, (a * s2).toInt()); c.drawCircle(pl + (pr - pl) * frac, py, dp(7f) * sk, fill) }
-        if (live && e1 > 0.9f) buttons["seek"] = RectF(pl - dp(8f), py - dp(14f), pr + dp(8f), py + dp(14f))
+        if (live && e1 > 0.9f) { buttons["seek"] = RectF(pl - dp(8f), py - dp(14f), pr + dp(8f), py + dp(14f)); buttons["open"] = RectF(al, at, al + size, at + size) }
         text.textSize = dp(10f); text.color = withAlpha(0xFF8E8E93.toInt(), (a * s2).toInt())
         c.drawText(fmt(if (seeking) (frac * k.durationMs).toLong() else pos), pl, py + dp(17f), text)
         text.textAlign = Paint.Align.RIGHT; c.drawText(if (k.durationMs > 0) fmt(k.durationMs) else "", pr, py + dp(17f), text); text.textAlign = Paint.Align.LEFT
@@ -809,28 +814,64 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         if (k is Content.Progress) { stroke.strokeWidth = dp(2f); stroke.color = withAlpha(BLUE, (v * 255).toInt()); val q = r - dp(2.5f); c.drawArc(x - q, y - q, x + q, y + q, -90f, 3.6f * k.percent, false, stroke) }
     }
 
-    // ----- перелёт логотипа: открыл приложение — улетел, закрыл — прилетел -----
-    private fun startFly(k: Content, into: Boolean) {
-        flyC = k; flyIn = into; flyStart = SystemClock.uptimeMillis()
-        flyDur = ((if (into) 480f else 320f) / s.speed).toLong().coerceAtLeast(120)
-        if (into && k is Content.Music) shownArt = if (k.pkg == DEMO) null else ctl.media.art
-        kick()
+    // ----- программа ↔ остров -----
+    /** Раскрыть остров «в полную»: карточка растёт до всего экрана и под ней открывается программа. */
+    private fun openFull() {
+        val k = cur
+        if (k is Content.Idle) return
+        if (!s.fly || k is Content.Notice) { ctl.openFor(k); collapse(); return }
+        ghFrom.set(rect); ghFromBig = ex.value > 0.5f
+        ghMode = 2; ghC = k; ghStart = SystemClock.uptimeMillis(); ghDur = (440f / s.speed).toLong().coerceAtLeast(150)
+        ctl.openFor(k)
+        updateTouch(); kick()
     }
 
-    private fun drawFly(c: Canvas, t: Float, now: Long) {
-        val k = flyC ?: return
-        val p = ((now - flyStart).toFloat() / flyDur).coerceIn(0f, 1f)
-        val cw = if (flyIn) compactW(k) - (if (bub.target > 0f) dp(32f) else 0f) else pillH   // улетает уже собранный шарик — из центра
-        val nX = width / 2f + sh.target - cw / 2 + pillH / 2; val nY = topOff + pillH / 2; val nR = if (flyIn) rr else pillH / 2 - dp(3f)
-        val fX = width / 2f; val fY = topOff + dp(176f)
-        val cX = nX - dp(6f); val cY = lerp(fY, nY, 0.3f)   // вершина дуги
-        val x: Float; val y: Float; val r: Float; val a: Float
-        if (flyIn) { val q = easeOut(p); x = arc(fX, cX, nX, q); y = arc(fY, cY, nY, q); r = lerp(dp(34f), nR, q); a = clamp01(p * 5f) }
-        else { val q = easeIn(p); x = arc(nX, cX, fX, q); y = arc(nY, cY, fY, q); r = lerp(nR, dp(46f), q); a = 1f - smooth((p - 0.5f) / 0.5f) }
+    private fun endGhost(now: Long) {
+        val m = ghMode; val k = ghC
+        ghMode = 0; ghC = null
+        if (m == 1) {   // программа стала островом: остров упруго «принимает» её
+            w.snap(w.target); h.snap(h.target); vis.snap(1f)
+            w.velocity = dp(380f); h.velocity = dp(70f)
+            sw.snap(0.45f); sw.target = 1f
+        } else if (k != null) {
+            if (mode == Mode.EXPANDED) mode = Mode.COMPACT
+            if (slotKey(cur) == slotKey(k)) { suppressKey = slotKey(k); suppressUntil = now + 1800 }   // ждём, пока программа реально откроется
+            retarget(); w.snap(w.target); h.snap(h.target); ex.snap(ex.target)
+            vis.snap(if (mode == Mode.HIDDEN) 0f else 1f)
+        }
+        updateTouch()
+    }
+
+    private fun logoR(k: Content) = if (k is Content.Timer && !k.isCall) dp(7.5f) else rr
+
+    private fun drawGhost(c: Canvas, now: Long, t: Float) {
+        val k = ghC ?: return
+        val p = ((now - ghStart).toFloat() / ghDur).coerceIn(0f, 1f)
+        val sw0 = width.toFloat(); val sh0 = height.toFloat()
+        val l: Float; val tp: Float; val rt: Float; val bt: Float; val rad: Float; val a: Float
+        val lx: Float; val ly: Float; val lr: Float
+        if (ghMode == 1) {
+            // от «окна программы» посреди экрана — вверх, в пилюлю; высота схлопывается чуть раньше ширины
+            val tw = w.target; val th = h.target; val tcx = sw0 / 2 + sh.target
+            val sW = sw0 * 0.56f; val sH = sW * 1.7f; val sT = sh0 * 0.2f
+            val q = easeOut(p); val qh = easeOut(p * 1.25f)
+            val ww = lerp(sW, tw, q); val cxx = lerp(sw0 / 2, tcx, q)
+            l = cxx - ww / 2; rt = cxx + ww / 2; tp = lerp(sT, topOff, q); bt = tp + lerp(sH, th, qh)
+            rad = lerp(dp(30f), th / 2, q); a = clamp01(p * 7f)
+            lx = lerp(sw0 / 2, tcx - tw / 2 + pillH / 2, q); ly = lerp(sT + sH * 0.42f, topOff + pillH / 2, q); lr = lerp(sW * 0.26f, logoR(k), q)
+        } else {
+            // из острова — во весь экран; в конце карточка тает, под ней уже программа
+            val q = easeOut(p)
+            l = lerp(ghFrom.left, 0f, q); rt = lerp(ghFrom.right, sw0, q); tp = lerp(ghFrom.top, 0f, q); bt = lerp(ghFrom.bottom, sh0, q)
+            rad = lerp(min(ghFrom.height() / 2, dp(34f)), dp(26f), q); a = 1f - smooth((p - 0.5f) / 0.5f)
+            val fx = if (ghFromBig) ghFrom.left + pad + dp(30f) else ghFrom.left + pillH / 2
+            val fy = if (ghFromBig) ghFrom.top + pad + dp(30f) else ghFrom.top + pillH / 2
+            lx = lerp(fx, sw0 / 2, q); ly = lerp(fy, sh0 * 0.4f, q); lr = lerp(if (ghFromBig) dp(30f) else logoR(k), sw0 * 0.24f, q)
+        }
         val al = (a * 255).toInt()
-        if (s.glow) { glow.setShadowLayer(dp(16f), 0f, 0f, withAlpha(accentOf(k), (a * 170).toInt())); glow.alpha = al; c.drawCircle(x, y, r + dp(3f), glow) }
-        black.alpha = al; c.drawCircle(x, y, r + dp(3f), black)
-        drawLogo(c, k, x, y, r, al, t)
+        if (s.glow) { glow.setShadowLayer(dp(18f), 0f, dp(2f), withAlpha(accentOf(k), (a * 190).toInt())); glow.alpha = al; c.drawRoundRect(l, tp, rt, bt, rad, rad, glow) }
+        black.alpha = al; c.drawRoundRect(l, tp, rt, bt, rad, rad, black)
+        drawLogo(c, k, lx, ly, lr, al, t)
     }
 
     private fun drawNight(c: Canvas, t: Float, v: Float) {
@@ -887,7 +928,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     }
 
     // ---------- касания ----------
-    private val longPress = Runnable { ctl.guard { if (s.longPress && cur !is Content.Idle && !seeking) { longDone = true; performHapticFeedback(0); release(); ctl.openFor(cur); collapse() } } }
+    private val longPress = Runnable { ctl.guard { if (s.longPress && cur !is Content.Idle && !seeking) { longDone = true; performHapticFeedback(0); release(); openFull() } } }
 
     private fun hit(x: Float, y: Float): String? {
         if (bub.target > 0f && x < rect.left - dp(1f)) return "bubble"
@@ -931,6 +972,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
                             skip(if (dx < 0) 1 else -1)
                             nx.velocity = if (dx < 0) -dp(900f) else dp(900f); performHapticFeedback(1)
                         } else if (dy > dp(30f) && mode == Mode.COMPACT && expandable(cur)) expand()
+                        else if (dy > dp(30f) && mode == Mode.EXPANDED) openFull()   // ещё раз вниз — раскрыть в саму программу
                         else if (dy < -dp(30f) && mode == Mode.EXPANDED) collapse()
                         else if (!moved) onTap(e.x, e.y)
                     }
@@ -954,6 +996,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         } else if (mode == Mode.EXPANDED) {
             if (k == null) { collapse(); return }
             when (k) {
+                "open" -> { openFull(); return }
                 "play" -> ctl.media.playPause()
                 "next" -> skip(1)
                 "prev" -> skip(-1)
@@ -966,7 +1009,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         }
     }
 
-    init { setLayerType(LAYER_TYPE_HARDWARE, null); applySettings(); w.snap(dp(27f)); h.snap(dp(27f)) }
+    init { applySettings(); w.snap(dp(27f)); h.snap(dp(27f)) }
 
     companion object {
         const val DEMO = "demo.app"
