@@ -58,6 +58,9 @@ object IslandController {
     private var demoUntil = 0L
     private val icons = HashMap<String, Bitmap?>()
     private const val DEMO_PKG = "demo.app"
+    /** Лаунчер сам сворачивает окно программы в остров — свою «карточку» тогда не рисуем. */
+    var launcherHooked = false; private set
+    private var lastState = "-"
 
     fun start(app: Application) = guard {
         ctx = app
@@ -90,7 +93,7 @@ object IslandController {
         media.start(); battery.start()
         lastRinger = try { app.getSystemService(AudioManager::class.java).ringerMode } catch (t: Throwable) { -1 }
         val f = IntentFilter().apply {
-            addAction(Keys.ACTION_RELOAD); addAction(Keys.ACTION_DEMO)
+            addAction(Keys.ACTION_RELOAD); addAction(Keys.ACTION_DEMO); addAction(Keys.ACTION_LAUNCHER)
             addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
@@ -105,6 +108,7 @@ object IslandController {
             when (i.action) {
                 Keys.ACTION_RELOAD -> { settings = fromIntent(i); view?.applySettings(); refresh() }
                 Keys.ACTION_DEMO -> demo(i.getStringExtra("what") ?: "music")
+                Keys.ACTION_LAUNCHER -> { launcherHooked = true; if (i.getBooleanExtra("first", false)) { lastState = ""; refresh() } }
                 Intent.ACTION_SCREEN_ON -> { screenOn = true; view?.resume(); refresh() }
                 Intent.ACTION_SCREEN_OFF -> { screenOn = false; view?.pause() }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> ringer(i.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1))
@@ -205,9 +209,22 @@ object IslandController {
                 resolveAll(media.current(), battery.charging, NotifSource.live.values.map { it.content }, notice, now, pinned)
             }
         }
+        tellLauncher(v, all)
         val top = fg()
         val shown = if (settings.hideFg && top != null) all.filter { it.pkg.isEmpty() || it.pkg != top } else all
         v.setContents(shown, top)
+    }
+
+    private fun tellLauncher(v: IslandView, all: List<Content>) {
+        val pkgs = if (settings.fly) all.map { it.pkg }.filter { it.isNotEmpty() }.distinct().sorted() else emptyList()
+        val a = v.anchor()
+        val state = pkgs.joinToString(",") + "|" + a.joinToString(",")
+        if (state == lastState) return
+        lastState = state
+        try {
+            ctx.sendBroadcast(Intent(Keys.ACTION_STATE).setPackage(Keys.LAUNCHER_PKG)
+                .putExtra("pkgs", pkgs.toTypedArray()).putExtra("cx", a[0]).putExtra("cy", a[1]).putExtra("size", a[2]))
+        } catch (t: Throwable) { }
     }
 
     private fun demoMusic() = Content.Music("Демо трек — HyperIsland", "Тёма & Claude", true, 30_000, 200_000, 0xFFE0457B.toInt(), DEMO_PKG, liked = false, shuffle = false)

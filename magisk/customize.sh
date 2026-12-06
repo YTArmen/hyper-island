@@ -16,10 +16,11 @@ fi
 [ -n "$(pm path $PKG 2>/dev/null)" ] && rm -f /data/local/tmp/HyperIsland.apk
 
 CLI=/data/adb/lspd/cli
-if [ -x "$CLI" ] && "$CLI" modules enable $PKG >/dev/null 2>&1 && "$CLI" scope set $PKG com.android.systemui/0 >/dev/null 2>&1; then
+if [ -x "$CLI" ] && "$CLI" modules enable $PKG >/dev/null 2>&1 && "$CLI" scope set $PKG com.android.systemui/0 com.android.launcher3/0 >/dev/null 2>&1; then
   ui_print "- Модуль включён в Vector для «Системного интерфейса»"
 else
   ui_print "- Открой LSPosed/Vector → Модули → HyperIsland,"
   ui_print "  включи и отметь «Системный интерфейс» (com.android.systemui)"
+  ui_print "  и лаунчер (com.android.launcher3), если он есть в списке"
 fi
 ui_print "- Перезагрузи телефон. Настройки — в приложении HyperIsland."

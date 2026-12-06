@@ -142,7 +142,9 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
         if (changed) {
             exitC = null
             if (s.fly && ghMode == 0 && nc.pkg.isNotEmpty() && nc.pkg == lastFg && nc.pkg != fg) {
-                ghMode = 1; ghC = nc; ghStart = now; ghDur = (540f / s.speed).toLong().coerceAtLeast(150)
+                // лаунчер сам сворачивает окно в остров — тогда просто ждём, пока оно долетит (режим 3), и «принимаем» его
+                val wait = ctl.launcherHooked && nc.pkg != DEMO
+                ghMode = if (wait) 3 else 1; ghC = nc; ghStart = now; ghDur = ((if (wait) 260f else 540f) / s.speed).toLong().coerceAtLeast(150)
                 if (nc is Content.Music) shownArt = if (nc.pkg == DEMO) null else ctl.media.art
             }
             if (nc is Content.Idle && old !is Content.Idle) {
@@ -225,6 +227,8 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     }
 
     // ---------- окно и область касаний ----------
+    /** Где остров на экране: центр и размер «точки» у камеры (для лаунчера). */
+    fun anchor() = floatArrayOf(resources.displayMetrics.widthPixels / 2f + s.offX, topOff + pillH / 2, pillH)
     fun fixedW() = resources.displayMetrics.widthPixels
     fun fixedH() = resources.displayMetrics.heightPixels   // во весь экран: программа «втягивается» в остров и раскрывается обратно
 
@@ -843,7 +847,10 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
     private fun endGhost(now: Long) {
         val m = ghMode; val k = ghC
         ghMode = 0; ghC = null
-        if (m == 1) {   // программа стала островом: остров упруго «принимает» её
+        if (m == 3) {   // окно долетело до камеры: из точки вырастает остров
+            val tw = w.target; w.snap(pillH); w.target = tw; h.snap(h.target); vis.snap(1f)
+            sw.snap(0.3f); sw.target = 1f
+        } else if (m == 1) {   // программа стала островом: остров упруго «принимает» её
             w.snap(w.target); h.snap(h.target); vis.snap(1f)
             w.velocity = dp(380f); h.velocity = dp(70f)
             sw.snap(0.45f); sw.target = 1f
@@ -860,6 +867,7 @@ class IslandView(ctx: Context, private val ctl: IslandController) : View(ctx) {
 
     private fun drawGhost(c: Canvas, now: Long, t: Float) {
         val k = ghC ?: return
+        if (ghMode == 3) return
         val p = ((now - ghStart).toFloat() / ghDur).coerceIn(0f, 1f)
         val sw0 = width.toFloat(); val sh0 = height.toFloat()
         val l: Float; val tp: Float; val rt: Float; val bt: Float; val rad: Float; val a: Float

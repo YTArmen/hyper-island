@@ -10,6 +10,7 @@ import kg.umar.island.data.NotifSource
 
 class Entry : IXposedHookLoadPackage {
     override fun handleLoadPackage(lp: XC_LoadPackage.LoadPackageParam) {
+        if (lp.packageName == kg.umar.island.core.Keys.LAUNCHER_PKG) { launcher(); return }
         if (lp.packageName != "com.android.systemui" || started) return
         started = true
         XposedBridge.log("HyperIsland: loaded into SystemUI")
@@ -27,9 +28,24 @@ class Entry : IXposedHookLoadPackage {
         main.postDelayed(poll, 500)
     }
 
+    private fun launcher() {
+        if (launcherStarted) return
+        launcherStarted = true
+        val main = Handler(Looper.getMainLooper())
+        var tries = 0
+        val poll = object : Runnable {
+            override fun run() {
+                val app = currentApp()
+                if (app == null) { if (++tries < 120) main.postDelayed(this, 500); return }
+                try { LauncherHook.install(app) } catch (t: Throwable) { XposedBridge.log("HyperIsland launcher: $t") }
+            }
+        }
+        main.postDelayed(poll, 500)
+    }
+
     private fun currentApp(): Application? = try {
         Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as? Application
     } catch (t: Throwable) { null }
 
-    companion object { @Volatile var started = false }
+    companion object { @Volatile var started = false; @Volatile var launcherStarted = false }
 }

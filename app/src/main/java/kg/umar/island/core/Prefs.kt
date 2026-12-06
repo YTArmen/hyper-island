@@ -11,6 +11,9 @@ object Keys {
     val TUNE = listOf(OFF_X, OFF_Y, ADD_W, ADD_H)
     const val ACTION_RELOAD = "kg.umar.island.RELOAD"
     const val ACTION_DEMO = "kg.umar.island.DEMO"
+    const val ACTION_STATE = "kg.umar.island.STATE"            // SystemUI → лаунчер: какие программы «живут» в острове и где он
+    const val ACTION_LAUNCHER = "kg.umar.island.LAUNCHER"      // лаунчер → SystemUI: «я умею сворачивать окно в остров»
+    const val LAUNCHER_PKG = "com.android.launcher3"
     val BOOLS = listOf(ENABLED, GLOW, JELLY, SWIPE, LONGPRESS, NIGHT, CAT, CONFETTI, HIDE_FG, NOTICES, BUBBLE, FLY)
 }
 
